@@ -37,3 +37,8 @@ test_output.txt
 
 # agent conversation state (LM Studio bridge)
 .lmstudio-context/
+
+# Stale agent checkout: a full nested git clone (~377 MB, mostly build outputs
+# under desktopApp/). Per-machine scratch, never source. Untracked as of
+# 2026-11-27; ignored so `git add -A` cannot pull it into the tree.
+.codex-next-21/

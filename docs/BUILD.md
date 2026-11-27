@@ -20,6 +20,36 @@ See `gradle.properties` (`org.gradle.java.home` +
 (removed `kotlin.jvmToolchain(17)`, kept `compileOptions VERSION_17` +
 `jvmTarget = "17"`).
 
+### Why Gradle is pinned to 8.10.2 (do not bump to 9.x yet)
+
+A working-tree edit bumped the wrapper to Gradle 9.7.1 on 2026-11-18 and was
+never committed. It was tested on 2026-11-27 and **fails immediately**:
+
+```
+$ ./gradlew help --no-daemon          # distributionUrl = gradle-9.7.1-bin.zip
+* Where:  composeApp/build.gradle.kts line: 17
+* What went wrong:
+org/gradle/api/internal/plugins/DefaultArtifactPublicationSet
+> org.gradle.api.internal.plugins.DefaultArtifactPublicationSet
+BUILD FAILED in 5s
+```
+
+AGP 8.7.2 references a Gradle **internal** class that Gradle 9 removed, so the
+failure is a `NoClassDefFoundError` at plugin application time — it is not a
+deprecation and cannot be suppressed. With the committed 8.10.2 the same command
+is `BUILD SUCCESSFUL in 6s`.
+
+CI runs `./gradlew` (`.github/workflows/ci.yml`), so the wrapper version is what
+CI actually builds with; committing 9.7.1 would break every workflow, not just
+local builds. A Gradle 9 move needs AGP 9.x first, and should be done as its own
+change with a full `:shared:jvmTest :composeApp:jvmTest` run rather than as a
+wrapper edit.
+
+Note that the "Gradle 9 deprecation notices" recorded in
+`docs/BUILD-EVIDENCE-2026-11-10.md` are warnings emitted *by* Gradle 8.10.2
+about features that will break in Gradle 10 — they are not evidence that Gradle 9
+was ever used or tested.
+
 ## Environment
 
 Set `ANDROID_HOME` (or `ANDROID_SDK_ROOT`) before running Gradle:

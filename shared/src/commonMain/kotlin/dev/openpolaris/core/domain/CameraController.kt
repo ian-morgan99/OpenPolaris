@@ -556,6 +556,215 @@ class CameraController(private val session: MountSession) {
     }
 
     /**
+     * Result of one delayed-shot step (272). The stock parser
+     * (`parseSP_DELAY_SHOT`) extracts `step:`, `ret:`, `state:` and
+     * `photoNum:`; success requires an explicit non-negative `ret`.
+     * [sent] is false only for pre-send validation failures.
+     */
+    data class DelayedShotResult(
+        val code: Int,
+        val step: Int,
+        val sent: Boolean = true,
+        val accepted: Boolean = false,
+        val error: String? = null,
+        val raw: String? = null,
+        val ret: Int? = null,
+        val state: String? = null,
+        val photoNum: Int? = null,
+    )
+
+    /**
+     * Delayed-shot workflow (272, subtype 2), derived from the Benro Connect
+     * APK (`PolarisOrderCommunication.SP_DELAY_SHOT_*`, issue #82):
+     * step 1 start/preview, step 2 point submission (opaque payload built by
+     * the caller), step 3 end (`point/time/photoCnt/preview`), step 4 query
+     * shooting count, step 5 shooting complete, step 6 process complete,
+     * step 7 cancel, step 8 end-back-setting set, step 9 end-back-setting get.
+     * Qualification-only: no UI exposes this until hardware passes (#63).
+     */
+    suspend fun delayedShotStart(): DelayedShotResult =
+        sendDelayedShotStep(1, "step:1;")
+
+    suspend fun delayedShotSendPoint(payload: String): DelayedShotResult {
+        if (payload.isBlank()) return DelayedShotResult(
+            code = Codes.BenroCamera.DELAY_SHOT, step = 2, sent = false,
+            error = "Delayed-shot point payload must not be blank",
+        )
+        return sendDelayedShotStep(2, payload)
+    }
+
+    suspend fun delayedShotSendEnd(
+        point: Int,
+        time: Int,
+        photoCnt: Int,
+        preview: Boolean,
+    ): DelayedShotResult {
+        if (point < 0 || time < 0 || photoCnt < 0) return DelayedShotResult(
+            code = Codes.BenroCamera.DELAY_SHOT, step = 3, sent = false,
+            error = "Unsupported delayed-shot end point=$point time=$time photoCnt=$photoCnt",
+        )
+        // Stock format preserves the doubled separator before preview:.
+        val payload = "step:3;point:$point;time:$time;photoCnt:$photoCnt;;preview:${if (preview) 1 else 0};"
+        return sendDelayedShotStep(3, payload)
+    }
+
+    suspend fun delayedShotQueryShootingNum(): DelayedShotResult =
+        sendDelayedShotStep(4, "step:4;")
+
+    suspend fun delayedShotShootingComplete(): DelayedShotResult =
+        sendDelayedShotStep(5, "step:5;")
+
+    suspend fun delayedShotProcessComplete(): DelayedShotResult =
+        sendDelayedShotStep(6, "step:6;")
+
+    suspend fun delayedShotCancel(): DelayedShotResult =
+        sendDelayedShotStep(7, "step:7;")
+
+    suspend fun delayedShotSetEndBackSetting(state: Int): DelayedShotResult {
+        if (state !in 0..1) return DelayedShotResult(
+            code = Codes.BenroCamera.DELAY_SHOT, step = 8, sent = false,
+            error = "Unsupported delayed-shot end-back state=$state",
+        )
+        return sendDelayedShotStep(8, "step:8;state:$state;")
+    }
+
+    suspend fun delayedShotGetEndBackSetting(): DelayedShotResult =
+        sendDelayedShotStep(9, "step:9;")
+
+    private suspend fun sendDelayedShotStep(step: Int, payload: String): DelayedShotResult {
+        var writeAttempted = false
+        val reply = session.request(
+            code = Codes.BenroCamera.DELAY_SHOT,
+            payload = payload,
+            timeoutMs = 10_000,
+            subtype = 2,
+            onWriteAttempted = { writeAttempted = true },
+        ) { it }
+        return when (reply) {
+            is MountSession.CmdResult.Ok -> {
+                val ret = reply.value.int("ret")
+                DelayedShotResult(
+                    code = Codes.BenroCamera.DELAY_SHOT,
+                    step = step,
+                    sent = writeAttempted,
+                    accepted = ret != null && ret >= 0,
+                    raw = reply.value.raw.orEmpty(),
+                    ret = ret,
+                    state = reply.value["state"]?.trim(),
+                    photoNum = reply.value.int("photoNum"),
+                )
+            }
+            is MountSession.CmdResult.Timeout -> DelayedShotResult(
+                Codes.BenroCamera.DELAY_SHOT, step, sent = writeAttempted,
+                error = "TIMEOUT", raw = "TIMEOUT",
+            )
+            is MountSession.CmdResult.ProtocolError -> DelayedShotResult(
+                Codes.BenroCamera.DELAY_SHOT, step, sent = writeAttempted,
+                error = reply.message, raw = "ERROR: ${reply.message}",
+            )
+        }
+    }
+
+    /**
+     * Result of one focus-stack step (270). The stock parser
+     * (`parseSP_FOCUS_STACK`) extracts `step:`, `ret:` and `state:`;
+     * success requires an explicit non-negative `ret`.
+     */
+    data class FocusStackResult(
+        val code: Int,
+        val step: Int,
+        val sent: Boolean = true,
+        val accepted: Boolean = false,
+        val error: String? = null,
+        val raw: String? = null,
+        val ret: Int? = null,
+        val state: String? = null,
+    )
+
+    /**
+     * Focus-stack workflow (270, subtype 2), derived from the Benro Connect
+     * APK (`PolarisOrderCommunication.SP_FOCUS_STACK_*`, issue #83):
+     * step 1 MF-set start, step 2 MF-set end, step 3 start
+     * (`<params>isp:<0|1>;`), step 4 stop, step 5 completion, step 6 cancel,
+     * step 7 running-info query, step 8 preview start (`<params>`),
+     * step 9 preview end, step 10 preview cancel. The parameter string is
+     * built by the shooting-model layout in the stock app and passed through
+     * opaquely here. Qualification-only: no UI until hardware passes (#63).
+     */
+    suspend fun focusStackMfSetStart(): FocusStackResult =
+        sendFocusStackStep(1, "step:1;")
+
+    suspend fun focusStackMfSetEnd(): FocusStackResult =
+        sendFocusStackStep(2, "step:2;")
+
+    suspend fun focusStackStart(parameters: String, isp: Boolean): FocusStackResult {
+        if (parameters.isBlank()) return FocusStackResult(
+            code = Codes.BenroCamera.FOCUS_STACK, step = 3, sent = false,
+            error = "Focus-stack start parameters must not be blank",
+        )
+        return sendFocusStackStep(3, "step:3;" + parameters + "isp:${if (isp) 1 else 0};")
+    }
+
+    suspend fun focusStackStop(): FocusStackResult =
+        sendFocusStackStep(4, "step:4;")
+
+    suspend fun focusStackCompletion(): FocusStackResult =
+        sendFocusStackStep(5, "step:5;")
+
+    suspend fun focusStackCancel(): FocusStackResult =
+        sendFocusStackStep(6, "step:6;")
+
+    suspend fun focusStackRunningInfo(): FocusStackResult =
+        sendFocusStackStep(7, "step:7;")
+
+    suspend fun focusStackStartPreview(parameters: String): FocusStackResult {
+        if (parameters.isBlank()) return FocusStackResult(
+            code = Codes.BenroCamera.FOCUS_STACK, step = 8, sent = false,
+            error = "Focus-stack preview parameters must not be blank",
+        )
+        return sendFocusStackStep(8, "step:8;" + parameters)
+    }
+
+    suspend fun focusStackPreviewEnd(): FocusStackResult =
+        sendFocusStackStep(9, "step:9;")
+
+    suspend fun focusStackPreviewCancel(): FocusStackResult =
+        sendFocusStackStep(10, "step:10;")
+
+    private suspend fun sendFocusStackStep(step: Int, payload: String): FocusStackResult {
+        var writeAttempted = false
+        val reply = session.request(
+            code = Codes.BenroCamera.FOCUS_STACK,
+            payload = payload,
+            timeoutMs = 10_000,
+            subtype = 2,
+            onWriteAttempted = { writeAttempted = true },
+        ) { it }
+        return when (reply) {
+            is MountSession.CmdResult.Ok -> {
+                val ret = reply.value.int("ret")
+                FocusStackResult(
+                    code = Codes.BenroCamera.FOCUS_STACK,
+                    step = step,
+                    sent = writeAttempted,
+                    accepted = ret != null && ret >= 0,
+                    raw = reply.value.raw.orEmpty(),
+                    ret = ret,
+                    state = reply.value["state"]?.trim(),
+                )
+            }
+            is MountSession.CmdResult.Timeout -> FocusStackResult(
+                Codes.BenroCamera.FOCUS_STACK, step, sent = writeAttempted,
+                error = "TIMEOUT", raw = "TIMEOUT",
+            )
+            is MountSession.CmdResult.ProtocolError -> FocusStackResult(
+                Codes.BenroCamera.FOCUS_STACK, step, sent = writeAttempted,
+                error = reply.message, raw = "ERROR: ${reply.message}",
+            )
+        }
+    }
+
+    /**
      * Start or stop still-photo recording (264 subtype 2). This deliberately
      * remains separate from [capture], whose 264 subtype-4 contract is a single
      * still shutter release. Bulb seconds must be non-negative; `c` accepts the

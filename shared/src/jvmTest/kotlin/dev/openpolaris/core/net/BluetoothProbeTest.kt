@@ -62,7 +62,7 @@ class BluetoothProbeTest {
         val fake = FakeRunner(
             cannedPerCommand = mapOf("bluetoothctl --timeout 15 connect" to CONNECTED_OK),
         )
-        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
         probe.wake(dev())
 
         // Filter only the bluetoothctl calls relevant to wake().
@@ -78,7 +78,7 @@ class BluetoothProbeTest {
     @Test
     fun `release disconnects after the caller completes handoff`() {
         val fake = FakeRunner()
-        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
         probe.release(dev())
         assertEquals(
             listOf(listOf("bluetoothctl", "disconnect", "AA:BB:CC:DD:EE:FF")),
@@ -89,7 +89,7 @@ class BluetoothProbeTest {
     @Test
     fun `wake can add a post-pulse settle delay`() {
         val fake = FakeRunner(cannedPerCommand = mapOf("bluetoothctl --timeout 15 connect" to CONNECTED_OK))
-        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0, retainGattConnection = false)
+        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0, retainGattConnection = false)
         val start = System.nanoTime()
         probe.wake(dev())
         val elapsedMs = (System.nanoTime() - start) / 1_000_000
@@ -109,7 +109,7 @@ class BluetoothProbeTest {
                 return CONNECTED_OK
             }
         }
-        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0, retainGattConnection = false)
+        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0, retainGattConnection = false)
         // Should not throw even though disconnect fails.
         probe.wake(dev())
         // Disconnect was attempted.
@@ -135,9 +135,57 @@ class BluetoothProbeTest {
                 return ""
             }
         }
-        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
         probe.wake(dev())
         assertEquals(2, fake.connects)
+    }
+
+    // ---- issue #97: held-connection verification ---------------------------
+
+    @Test
+    fun `wake fails when link aborts during hold window`() {
+        // connect reports Connected: yes, but info immediately says no:
+        // the classic le-connection-abort-by-local false success.
+        val fake = object : ProcessRunner {
+            override fun run(args: List<String>): String = when {
+                args.contains("connect") -> CONNECTED_OK
+                args.contains("info") -> "Device AA:BB:CC:DD:EE:FF\n\tConnected: no\n"
+                else -> ""
+            }
+        }
+        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 300)
+        val ex = assertFailsWith<BridgeException> { probe.wake(dev()) }
+        assertTrue(
+            ex.message!!.contains("link aborted"),
+            "expected honest abort phase, got: ${ex.message}",
+        )
+    }
+
+    @Test
+    fun `wake succeeds when link stays held`() {
+        val fake = object : ProcessRunner {
+            override fun run(args: List<String>): String = when {
+                args.contains("connect") -> CONNECTED_OK
+                args.contains("info") -> "Device AA:BB:CC:DD:EE:FF\n\tConnected: yes\n"
+                else -> ""
+            }
+        }
+        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 300)
+        probe.wake(dev()) // must not throw
+    }
+
+    @Test
+    fun `wake fails when info call fails after connect`() {
+        val fake = object : ProcessRunner {
+            override fun run(args: List<String>): String = when {
+                args.contains("connect") -> CONNECTED_OK
+                args.contains("info") -> throw BridgeException("bluetoothctl", 1, "not available")
+                else -> ""
+            }
+        }
+        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 300)
+        val ex = assertFailsWith<BridgeException> { probe.wake(dev()) }
+        assertTrue(ex.message!!.contains("link aborted"), "got: ${ex.message}")
     }
 
     @Test
@@ -273,7 +321,7 @@ class BluetoothProbeTest {
                 return ""
             }
         }
-        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
 
         probe.wake(dev())
 
@@ -297,7 +345,7 @@ class BluetoothProbeTest {
                 return ""
             }
         }
-        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
 
         assertFailsWith<BridgeException> { probe.wake(dev()) }
 
@@ -325,7 +373,7 @@ class BluetoothProbeTest {
                 "bluetoothctl --timeout 15 connect" to "Attempting to connect to AA:BB:CC:DD:EE:FF\n",
             ),
         )
-        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
 
         assertFailsWith<BridgeException> { probe.wake(dev()) }
 
@@ -344,7 +392,7 @@ class BluetoothProbeTest {
                 "bluetoothctl --timeout 15 connect" to "Attempting to connect to AA:BB:CC:DD:EE:FF\n",
             ),
         )
-        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
 
         val error = assertFailsWith<BridgeException> { probe.wake(dev()) }
         assertTrue(
@@ -356,7 +404,7 @@ class BluetoothProbeTest {
     @Test
     fun `wake bounds the connect so a slow adapter cannot stall the bridge`() {
         val fake = FakeRunner(cannedPerCommand = mapOf("bluetoothctl --timeout 15 connect" to CONNECTED_OK))
-        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val probe = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
 
         probe.wake(dev())
 

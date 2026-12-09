@@ -77,7 +77,9 @@ class VRActivity : ComponentActivity() {
             val now = System.currentTimeMillis()
             val last = renderer.lastFrameMs
             val stale = last == 0L || now - last > 2_000L
-            val fps = renderer.fps()
+            // Issue #87 F6: never show a stale fps while disconnected —
+            // report 0.0 when no frame has arrived recently.
+            val fps = if (stale) 0.0 else renderer.fps()
             val frames = renderer.frameCount
             hudText.text = "host=$hudHost:$previewPort  fps=${"%.1f".format(fps)}  frames=$frames"
             if (stale) {

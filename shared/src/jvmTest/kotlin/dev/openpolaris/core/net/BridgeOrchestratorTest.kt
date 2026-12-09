@@ -92,7 +92,7 @@ class BridgeOrchestratorTest {
         val wifi = StubbedWifiBridge(fake, linkUpResult = true)
         // Fake scanner returns no devices. The orchestrator reports it and
         // still lets saved-profile activation verify whether Wi-Fi is ready.
-        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
         val orch = BridgeOrchestrator(wifi = wifi, bt = bt, serviceProbe = serviceOk, addressStore = emptyStore(), wakeLinkTimeoutMs = 200, activationSliceMs = 50L)
 
         val messages = mutableListOf<String>()
@@ -150,7 +150,7 @@ class BridgeOrchestratorTest {
     fun `bridge refuses connected state when required service ports fail verification`() = runBlocking {
         val fake = FakeRunner()
         val wifi = StubbedWifiBridge(fake, linkUpResult = true)
-        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
         val serviceFail = PolarisServiceIdentityProbe { _, _ -> Result.failure(IllegalStateException("wrong service")) }
         val orch = BridgeOrchestrator(wifi = wifi, bt = bt, serviceProbe = serviceFail, addressStore = emptyStore(), wakeLinkTimeoutMs = 200, activationSliceMs = 50L)
         val messages = mutableListOf<String>()
@@ -165,7 +165,7 @@ class BridgeOrchestratorTest {
     @Test
     fun `wake tries configured known BLE address without scanning`() = runBlocking {
         val fake = FakeRunner()
-        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
         val orch = BridgeOrchestrator(bt = bt, knownBleAddress = "48:E7:DA:D4:B5:72", addressStore = emptyStore())
 
         assertTrue(orch.wakeOnly())
@@ -183,7 +183,7 @@ class BridgeOrchestratorTest {
         // which doesn't exist on the test host, so it returns false within the
         // bounded poll window.
         val wifi = WifiBridge(fake, gimbalCidr = "192.168.0.0/24", rtTables = InMemoryRtTables())
-        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
         val orch = BridgeOrchestrator(wifi = wifi, bt = bt, addressStore = emptyStore(), wakeLinkTimeoutMs = 200, activationSliceMs = 50L)
 
         val messages = mutableListOf<String>()
@@ -224,7 +224,7 @@ class BridgeOrchestratorTest {
             }
         }
         val wifi = StubbedWifiBridge(fake, linkUpResult = true)
-        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
         val orch = BridgeOrchestrator(wifi = wifi, bt = bt, addressStore = emptyStore(), wakeLinkTimeoutMs = 200, activationSliceMs = 50L)
         val messages = mutableListOf<String>()
 
@@ -249,7 +249,7 @@ class BridgeOrchestratorTest {
     fun `tearDown removes policy route and brings profile down in order`() = runBlocking {
         val fake = FakeRunner()
         val wifi = WifiBridge(fake, gimbalCidr = "192.168.0.0/24", rtTables = InMemoryRtTables())
-        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
         val orch = BridgeOrchestrator(wifi = wifi, bt = bt, addressStore = emptyStore(), wakeLinkTimeoutMs = 200, activationSliceMs = 50L)
 
         val messages = mutableListOf<String>()
@@ -296,7 +296,7 @@ class BridgeOrchestratorTest {
     fun `tearDown releases the retained GATT link after a wake`() = runBlocking {
         val fake = ScanningRunner()
         val wifi = WifiBridge(fake, gimbalCidr = "192.168.0.0/24", rtTables = InMemoryRtTables())
-        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
         val orch = BridgeOrchestrator(wifi = wifi, bt = bt, addressStore = emptyStore(), wakeLinkTimeoutMs = 200, activationSliceMs = 50L)
 
         // Wake first: discover finds the device and the orchestrator records the
@@ -335,7 +335,7 @@ class BridgeOrchestratorTest {
     fun `tearDown does not release GATT when no device was woken`() = runBlocking {
         val fake = FakeRunner()
         val wifi = WifiBridge(fake, gimbalCidr = "192.168.0.0/24", rtTables = InMemoryRtTables())
-        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
         val orch = BridgeOrchestrator(wifi = wifi, bt = bt, addressStore = emptyStore(), wakeLinkTimeoutMs = 200, activationSliceMs = 50L)
 
         // No wake happened this session, so teardown must not issue a disconnect.
@@ -367,7 +367,7 @@ class BridgeOrchestratorTest {
     fun `bridgeToMount propagates cancellation instead of returning false`() = runBlocking {
         val runner = CancellingRunner()
         val wifi = StubbedWifiBridge(runner, linkUpResult = true)
-        val bt = BluetoothProbe(runner = runner, wakeSettleMs = 0)
+        val bt = BluetoothProbe(runner = runner, wakeSettleMs = 0, wakeHoldMs = 0)
         val orch = BridgeOrchestrator(wifi = wifi, bt = bt, addressStore = emptyStore(), wakeLinkTimeoutMs = 200, activationSliceMs = 50L)
 
         val result = runCatching {
@@ -383,7 +383,7 @@ class BridgeOrchestratorTest {
     @Test
     fun `wakeOnly propagates cancellation instead of returning false`() = runBlocking {
         val runner = CancellingRunner()
-        val bt = BluetoothProbe(runner = runner, wakeSettleMs = 0)
+        val bt = BluetoothProbe(runner = runner, wakeSettleMs = 0, wakeHoldMs = 0)
         val orch = BridgeOrchestrator(bt = bt, addressStore = emptyStore())
 
         val result = runCatching {
@@ -424,7 +424,7 @@ class BridgeOrchestratorTest {
         // The real-world condition: cache populated, scan returns nothing
         // because the mount is asleep. Wake must still be attempted.
         val fake = CachedOnlyRunner("Device 48:E7:DA:D4:B5:72 polaris_d13e86\n")
-        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
         val store = KnownBleAddressStore.inMemory()
         val orch = BridgeOrchestrator(bt = bt, addressStore = store)
 
@@ -444,7 +444,7 @@ class BridgeOrchestratorTest {
     @Test
     fun `wake prefers the persisted address over cache and scan`() = runBlocking {
         val fake = CachedOnlyRunner("Device 99:99:99:99:99:99 polaris_other\n")
-        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
         val orch = BridgeOrchestrator(
             bt = bt,
             addressStore = KnownBleAddressStore.inMemory("48:E7:DA:D4:B5:72"),
@@ -461,7 +461,7 @@ class BridgeOrchestratorTest {
     @Test
     fun `wake falls back to a scan only when nothing is known`() = runBlocking {
         val fake = ScanningRunner() // answers `scan on` with AA:BB:CC:DD:EE:FF
-        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
         val orch = BridgeOrchestrator(bt = bt, addressStore = emptyStore())
 
         assertTrue(orch.wakeOnly())
@@ -502,7 +502,7 @@ class BridgeOrchestratorTest {
             override fun verifyPolarisIdentity(ifname: String): Result<LinkIdentity> =
                 Result.success(LinkIdentity("polaris_test", "AA:BB:CC:DD:EE:FF", "192.168.0.1 dev $ifname"))
         }
-        val bt = BluetoothProbe(runner = runner, wakeSettleMs = 0)
+        val bt = BluetoothProbe(runner = runner, wakeSettleMs = 0, wakeHoldMs = 0)
         val orch = BridgeOrchestrator(
             wifi = wifi,
             bt = bt,
@@ -526,7 +526,7 @@ class BridgeOrchestratorTest {
         // after the long post-wake budget, not after a fixed 15 s.
         val fake = CachedOnlyRunner("Device 48:E7:DA:D4:B5:72 polaris_d13e86\n")
         val wifi = WifiBridge(fake, gimbalCidr = "192.168.0.0/24", rtTables = InMemoryRtTables())
-        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0)
+        val bt = BluetoothProbe(runner = fake, wakeSettleMs = 0, wakeHoldMs = 0)
         val orch = BridgeOrchestrator(
             wifi = wifi,
             bt = bt,

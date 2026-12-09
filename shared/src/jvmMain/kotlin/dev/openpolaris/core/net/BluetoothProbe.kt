@@ -50,6 +50,14 @@ class BluetoothProbe(
      * is zero; callers that cannot retry association may request a delay.
      */
     private val wakeSettleMs: Int = 0,
+    /**
+     * How long the GATT link must stay held after `connect` before [wake]
+     * declares the pulse delivered (issue #97). BlueZ can abort a link
+     * ~1–2 s after reporting `Connected: yes`; polling `info` across this
+     * window turns that false success into an honest connect failure.
+     * Zero disables the held check (legacy behaviour, tests only).
+     */
+    private val wakeHoldMs: Long = 2_500L,
     /** Keep GATT until the caller has established a durable Wi-Fi control owner. */
     private val retainGattConnection: Boolean = true,
     /**
@@ -115,6 +123,9 @@ class BluetoothProbe(
          * and in range answers in about a second.
          */
         const val CONNECT_TIMEOUT_SECONDS = 15
+
+        /** `bluetoothctl info` marker for a link that is no longer held. */
+        const val CONNECTED_NO = "Connected: no"
     }
 
     /**
@@ -209,8 +220,19 @@ class BluetoothProbe(
             throw BridgeException(
                 "bluetoothctl connect ${device.address}",
                 1,
-                "no GATT connection could be opened to ${device.address}; " +
+                "connect failure: no GATT connection could be opened to ${device.address}; " +
                     "the mount is out of range, powered down, or in deep sleep",
+            )
+        }
+        // Issue #97: `Connected: yes` during connect is not proof the link
+        // held. BlueZ aborts marginal links ~1–2 s later; poll `info` across
+        // the hold window and fail honestly if the link dropped.
+        if (wakeHoldMs > 0 && !linkHeld(device)) {
+            throw BridgeException(
+                "bluetoothctl connect ${device.address}",
+                1,
+                "connect failure (link aborted): GATT link to ${device.address} " +
+                    "did not hold for ${wakeHoldMs}ms; signal is likely marginal",
             )
         }
         if (!retainGattConnection) {
@@ -252,6 +274,29 @@ class BluetoothProbe(
     /** True iff [this] is BlueZ aborting a link it had already established. */
     private fun BridgeException.isLocalAbort(): Boolean =
         message?.contains(LOCAL_ABORT) == true
+
+    /**
+     * Polls `bluetoothctl info <addr>` until [wakeHoldMs] elapses.
+     * Returns false as soon as the link reports `Connected: no` (or the
+     * info call fails after a successful connect — the link is gone).
+     * Returns true only if the link stayed held for the whole window.
+     */
+    private fun linkHeld(device: DiscoveredDevice): Boolean {
+        val deadline = System.nanoTime() + wakeHoldMs * 1_000_000L
+        while (true) {
+            val held = try {
+                val out = runner.run(listOf("bluetoothctl", "info", device.address))
+                out.contains(CONNECTED_YES) && !out.contains(CONNECTED_NO)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
+            }
+            if (!held) return false
+            if (System.nanoTime() >= deadline) return true
+            Thread.sleep(250L.coerceAtMost(wakeHoldMs))
+        }
+    }
 
     /** Release the wake link after Wi-Fi and its persistent control owner exist. */
     fun release(device: DiscoveredDevice) {

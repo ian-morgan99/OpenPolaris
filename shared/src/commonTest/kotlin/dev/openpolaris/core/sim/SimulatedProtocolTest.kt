@@ -218,34 +218,30 @@ class SimulatedProtocolTest {
     }
 
     @Test
-    fun camGetStateReflectsTracking() {
-        // Baseline: tracking off → state:0
-        val off = sim.handle(Codes.CAM_GET_STATE, emptyMap())!!
-        val offFrame = String(off[0])
-        assertTrue(offFrame.contains("state:0;"), "expected state:0 when tracking off, got $offFrame")
-        assertTrue(offFrame.contains("bulb:0;"))
-        assertTrue(offFrame.contains("c:0;"))
-
-        // Enable tracking, expect state:1
-        assertNotNull(sim.handle(Codes.SET_TRACK_AU_STATE, StringMap("state" to 1)))
-        val on = sim.handle(Codes.CAM_GET_STATE, emptyMap())!!
-        val onFrame = String(on[0])
-        assertTrue(onFrame.contains("state:1;"), "expected state:1 when tracking on, got $onFrame")
+    fun code266IsWbConfigNotCaptureState() {
+        // Issue #90: on live firmware 266 executes a white-balance config
+        // read (`266@RD:0;V:0;R:Automatic,...;`), not a capture-state poll.
+        // The simulator must answer with the WB shape so no test can
+        // mistake 266 for capture lifecycle again.
+        val resp = sim.handle(Codes.BenroCamera.GET_WB_INFO, emptyMap())!!
+        val frame = String(resp[0])
+        assertTrue(frame.contains("RD:1;"), "expected WB RD field, got $frame")
+        assertTrue(frame.contains("V:0;"), "expected WB V field, got $frame")
+        assertTrue(frame.contains("R:"), "expected WB options list, got $frame")
+        assertTrue(!frame.contains("state:"), "266 must not pose as capture state, got $frame")
     }
 
     @Test
-    fun camGetStateFrameIsParseable() {
-        // The simulator's 266 response should be accepted by the
-        // CommandTable.CAM_GET_STATE parser (the same one AppViewModel uses
-        // in its 2s poll). A non-null CaptureState proves end-to-end wiring.
-        val resp = sim.handle(Codes.CAM_GET_STATE, emptyMap())!!
-        val frame = String(resp[0])
-        val parsedFrame = ResponseParser().parseFrame(frame)
-        assertNotNull(parsedFrame, "ResponseParser could not parse 266 frame: $frame")
+    fun captureStateParserReads264PushShape() {
+        // The CaptureState parser exists for unsolicited 264 lifecycle
+        // pushes (`264@state:%d;bulb:%d;c:%d;`), not for polling 266.
+        val parsedFrame = ResponseParser().parseFrame("1&264&2&state:1;bulb:0;c:5;")
+        assertNotNull(parsedFrame, "ResponseParser could not parse 264 push frame")
+        @Suppress("DEPRECATION")
         val parsed = dev.openpolaris.core.protocol.CommandTable.CAM_GET_STATE.parse?.invoke(parsedFrame)
-        assertNotNull(parsed, "CAM_GET_STATE parser returned null for: $frame")
-        // c is the capture counter; the sim always emits 0 for 266 GETs.
-        assertEquals(0, parsed.c)
+        assertNotNull(parsed, "capture-state parser returned null for 264 push")
+        assertEquals(1, parsed.state)
+        assertEquals(5, parsed.c)
     }
 
     /**

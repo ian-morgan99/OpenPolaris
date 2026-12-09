@@ -282,9 +282,11 @@ class SimulatedProtocol {
             Codes.CAM_SET_SHUTTER -> { shutterIndex = fields["shutter"]?.toIntOrNull() ?: shutterIndex }
             Codes.CAM_GET_CAPTURE_MODE -> out += response("1&${Codes.CAM_GET_CAPTURE_MODE}&2&captureMode:$captureModeIndex;ret:0;#")
             Codes.CAM_SET_CAPTURE_MODE -> { captureModeIndex = fields["captureMode"]?.toIntOrNull() ?: captureModeIndex }
+            // 266 is WB config on live firmware (issue #90), not capture
+            // state. The simulator answers with the real WB-info shape so
+            // tests cannot mistake it for a capture lifecycle poll.
             Codes.CAM_GET_STATE -> out += response(
-                "1&${Codes.CAM_GET_STATE}&2&state:${if (tracking) 1 else 0};" +
-                    "bulb:0;c:0;#"
+                "1&${Codes.CAM_GET_STATE}&2&RD:1;V:0;R:Automatic,Daylight,Cloudy,Shade;#"
             )
             Codes.CAM_LIVEVIEW_SET -> {
                 // `state:1;` to start, `state:0;` to stop.

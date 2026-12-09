@@ -282,7 +282,19 @@ object CommandTable {
 
     /** Capture state push: `state:%d;bulb:%d;c:%d;`. */
     data class CaptureState(val state: Int, val bulb: Int, val c: Int)
-    val CAM_GET_STATE = Descriptor<CaptureState?>(Codes.CAM_GET_STATE, "capture state",
+
+    /**
+     * Parser for unsolicited 264 capture-lifecycle pushes
+     * (`264@state:%d;bulb:%d;c:%d;`). Named for the push it parses —
+     * code 266 is WB config, not capture state (issue #90). The
+     * descriptor code stays 266 only so the simulator/test audit can
+     * dispatch the legacy frame shape; production never polls it.
+     */
+    @Deprecated(
+        "266 is WB config, not capture state (issue #90). Parse 264 pushes instead.",
+        level = DeprecationLevel.WARNING,
+    )
+    val CAM_GET_STATE = Descriptor<CaptureState?>(Codes.CAM_GET_STATE, "capture state (legacy 266 frame)",
         parse = { f ->
             val s = f.int("state"); if (s != null) CaptureState(s, f.int("bulb") ?: 0, f.int("c") ?: 0) else null
         })
@@ -446,7 +458,10 @@ object CommandTable {
             CAM_GET_COLOR, CAM_SET_COLOR,
             CAM_GET_SHUTTER, CAM_SET_SHUTTER,
             CAM_GET_CAPTURE_MODE, CAM_SET_CAPTURE_MODE,
-            CAM_GET_STATE, CAM_CAPTURE,
+            // CAM_GET_STATE (266) deliberately absent: 266 is WB config
+            // on live firmware (#90), not a pollable capture-state code.
+            // The deprecated descriptor remains for the 264-push parser.
+            CAM_CAPTURE,
             FILE_LIST, FILE_DELETE, FILE_RENAME, FILE_PROTECT, FILE_INFO,
             FILE_SD_STATUS, FILE_SD_FORMAT, FILE_SET_TYPE, FILE_UPLOAD_FW,
             FILE_UPLOAD_CHUNK, FILE_UPLOAD_END,

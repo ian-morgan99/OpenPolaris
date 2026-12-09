@@ -102,7 +102,7 @@ class MountStateTest {
 
     @Test
     fun cameraInfoSkipsStateAndCaptureCodes() {
-        // 266 = CAM_GET_STATE (goes to CaptureState pipeline, not CameraInfo)
+        // 266 = WB config (BenroCamera.GET_WB_INFO, issue #90), not CameraInfo
         // A capture response is an action result, not a parameter.
         val seed = CameraInfo(iso = 5)
         val fState = ResponseParser().parseFrame("1&266&2&state:2;ret:0;")!!

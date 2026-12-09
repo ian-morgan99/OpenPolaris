@@ -111,7 +111,8 @@ internal fun runSmoke(
             Codes.PUSH_ROTATE_VECTOR,
             Codes.BATTERY_STATUS,
             Codes.BATTERY_DETAIL,
-            Codes.CAM_GET_STATE,
+            // 266 is WB config on live firmware (#90), not a push code.
+            // It is exercised only via the gated camera-info burst below.
         )) {
             runOne("push.$code", code)
         }
@@ -267,7 +268,7 @@ internal val SAFE_LIVE_READ_CODES: Set<Int> = buildSet {
             Codes.FILE_SD_STATUS,
             Codes.DEVICE_INFO,
             Codes.CAM_INFO,
-            Codes.CAM_GET_STATE,
+            // 266 excluded: WB config read, not a safe observational poll (#90).
             Codes.CAM_LIVEVIEW_GET,
             Codes.GET_DITHER_STATE,
             Codes.GET_LIMIT_STATE,

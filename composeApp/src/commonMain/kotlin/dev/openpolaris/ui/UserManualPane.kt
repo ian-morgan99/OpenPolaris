@@ -153,10 +153,14 @@ private fun ManualBody(text: String) {
                 CodeBlock(code.toString())
             }
 
-            line.startsWith("- ") -> {
+            line.startsWith("- ") || line.startsWith("* ") -> {
                 val items = mutableListOf<String>()
-                while (i < lines.size && lines[i].trimEnd().startsWith("- ")) {
-                    items.add(lines[i].trimEnd().removePrefix("- ").trim())
+                while (i < lines.size &&
+                    (lines[i].trimEnd().startsWith("- ") || lines[i].trimEnd().startsWith("* "))
+                ) {
+                    items.add(
+                        lines[i].trimEnd().removePrefix("- ").removePrefix("* ").trim()
+                    )
                     i++
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -176,6 +180,7 @@ private fun ManualBody(text: String) {
                     !lines[i].trimEnd().startsWith("#") &&
                     !lines[i].trimEnd().startsWith("```") &&
                     !lines[i].trimEnd().startsWith("- ") &&
+                    !lines[i].trimEnd().startsWith("* ") &&
                     !lines[i].trimEnd().startsWith("![")
                 ) {
                     if (para.isNotEmpty()) para.append(' ')

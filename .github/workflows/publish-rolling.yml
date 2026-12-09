@@ -275,6 +275,10 @@ jobs:
   #   1. an `iosApp/` Xcode project exists in the repo, and
   #   2. the IOS_CERTIFICATE_BASE64 + IOS_CERTIFICATE_PASSWORD secrets exist.
   # Until then this job is skipped and never blocks Android/Windows.
+  #
+  # Issue #78: the job must never report success without producing an IPA.
+  # The prerequisite check therefore FAILS (not skips) once iosApp/ exists
+  # but secrets are missing, and the build step fails if no .ipa appears.
   # ---------------------------------------------------------------------------
   ios:
     name: Build iOS IPA (rolling)
@@ -294,9 +298,8 @@ jobs:
             exit 0
           fi
           if [ -z "${IOS_CERTIFICATE_BASE64:-}" ] || [ -z "${IOS_CERTIFICATE_PASSWORD:-}" ]; then
-            echo "ios_app_exists=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::iosApp/ exists but IOS_CERTIFICATE_BASE64 / IOS_CERTIFICATE_PASSWORD secrets are not set — iOS build skipped."
-            exit 0
+            echo "::error::iosApp/ exists but IOS_CERTIFICATE_BASE64 / IOS_CERTIFICATE_PASSWORD secrets are not set. Refusing to report success without an IPA (issue #78)."
+            exit 1
           fi
           echo "ios_app_exists=true" >> "$GITHUB_OUTPUT"
 
@@ -309,3 +312,6 @@ jobs:
           #   xcodebuild -project iosApp/... -scheme OpenPolaris \
           #     -configuration Release archive ...
           # and upload the .ipa to the rolling prerelease.
+          # Until that lands, fail loudly instead of going green empty (#78).
+          echo "::error::iOS build is not implemented yet; no IPA was produced (issue #78)."
+          exit 1

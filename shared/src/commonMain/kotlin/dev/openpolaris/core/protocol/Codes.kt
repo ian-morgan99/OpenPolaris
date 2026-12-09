@@ -168,6 +168,19 @@ object Codes {
     const val CAM_SET_FNUM = 263
     const val CAM_GET_EV = 264
     const val CAM_SET_EV = 265
+    /**
+     * Code 266 is the white-balance info read on live firmware
+     * (`BenroCamera.GET_WB_INFO`): `266@RD:0;V:0;R:Automatic,...;`.
+     * It is NOT a capture-state poll — capture lifecycle arrives as
+     * unsolicited 264 pushes plus the 773 file event (issue #90).
+     * Kept as a deprecated alias so stale callers fail loudly instead
+     * of silently polling WB config as capture state.
+     */
+    @Deprecated(
+        "266 is WB config (BenroCamera.GET_WB_INFO), not capture state. " +
+            "Capture completion uses 264 pushes + 773 file events (issue #90).",
+        level = DeprecationLevel.WARNING,
+    )
     const val CAM_GET_STATE = 266
     /** Live-verified shutter release. Shares code 264 with EV reads, but is
      * distinguished by subtype 4 and the capture payload. */
@@ -225,6 +238,12 @@ object Codes {
     const val FILE_RESTORE = 786
     const val FILE_CAM_LIST = 787
     const val FILE_LIST_BY_DATE = 788
+    /**
+     * DESTRUCTIVE: deletes every file in a category. A single malformed
+     * frame (`1&789&2&path:normal/#`) silently wiped 43.5 MB of captures
+     * with no Mlog/Clog entry (issue #64). [MountSession] refuses to send
+     * this code; there is no legitimate app caller.
+     */
     const val FILE_DELETE_ALL = 789
     const val FILE_PROTECT = 790
     const val FILE_UNPROTECT = 791

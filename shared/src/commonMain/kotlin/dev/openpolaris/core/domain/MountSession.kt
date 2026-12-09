@@ -657,6 +657,19 @@ class MountSession(
      * will fail this waiter with an IOException so the caller doesn't
      * have to wait the full timeout.
      */
+    /**
+     * Codes that must never reach the wire from this client (issue #64).
+     * 789 (FILE_DELETE_ALL) silently wiped a full SD category from one
+     * malformed frame with no firmware log line; no app path needs it.
+     */
+    private fun blockedCodeError(code: Int): String? =
+        if (code == Codes.FILE_DELETE_ALL) {
+            "code $code (FILE_DELETE_ALL) is blocked: destructive delete-all " +
+                "has no legitimate caller and wiped captures from one malformed frame (#64)"
+        } else {
+            null
+        }
+
     suspend fun <T> request(
         code: Int,
         payload: String = EMPTY_CONTENT,
@@ -672,6 +685,11 @@ class MountSession(
         onWriteAttempted: () -> Unit = {},
         parse: (ResponseParser.Frame) -> T?,
     ): CmdResult<T> {
+        blockedCodeError(code)?.let { msg ->
+            val err = CmdResult.ProtocolError(msg)
+            recordError(err)
+            return err
+        }
         val conn = connection
         if (conn == null) {
             val err = CmdResult.ProtocolError("not connected")
@@ -749,6 +767,7 @@ class MountSession(
      * Throws if the socket write itself fails (disconnect etc.).
      */
     suspend fun sendOnly(code: Int, payload: String = EMPTY_CONTENT) {
+        blockedCodeError(code)?.let { throw ConnectionException(it) }
         val conn = connection
             ?: throw ConnectionException("not connected")
         sendMutex.withLock {
@@ -778,6 +797,10 @@ class MountSession(
 
     /** Fire-and-forget send (e.g., jog commands); no response awaited. */
     suspend fun send(code: Int, payload: String = EMPTY_CONTENT, subtype: Int = REQUEST_TYPE) {
+        blockedCodeError(code)?.let { msg ->
+            recordError(CmdResult.ProtocolError(msg))
+            return
+        }
         val conn = connection
         if (conn == null) {
             recordError(CmdResult.ProtocolError("not connected"))

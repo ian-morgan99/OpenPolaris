@@ -148,9 +148,10 @@ The main screen is always visible — there is no top-level navigation.
 - A **jog pad** centred in the rest of the screen. Four arrow buttons in a
   plus shape. **There is no stop button** — the pad sends a brief
   velocity-step command on press and lets the mount decelerate naturally.
-- A **callout rail** (row on phone, column on desktop wide). Eight small
-  buttons: Wi-Fi / Slew / Cam / Preview / Helpers / FW / VR / ? — each opens
-  the matching dialog.
+- A **primary destination row** with five destinations: Mission, Control,
+  Camera, Astro, Gallery. Advanced surfaces (Connection, Slew & Motion,
+  Preview, Helpers, Tonight, Firmware, Guide, Settings, 3D view) open from
+  the overflow ("More") menu as callout dialogs.
 
 The Half-speed toggle is in **sidereal ÷2** units — what the wire's
 `halfSpeed` flag actually means. Toggling it does NOT cancel an in-flight
@@ -304,12 +305,13 @@ glowing cross-hair. The recenter control snaps the stereo baseline to
 the current inter-pupillary distance, which is useful after a
 headset re-fit.
 
-### 5.7 Guide (`?`)
+### 5.7 Guide
 
-A read-only **ReadmePane** that re-renders the contents of
-`README.md` and a curated subset of the docs in this folder. Tap a
-link in the guide to jump to the matching section. The guide is the
-in-app companion to this manual.
+The Guide callout opens the bundled **User Manual** (`UserManualPane`),
+rendered from this document. On phones it opens summary-first with a
+section list and a "Read manual" action; on desktop the full manual is
+shown. Links inside the manual are shown as text — there is no
+tap-to-jump navigation.
 
 ## 6. Feature flags
 

@@ -87,6 +87,8 @@ class CommandTableTest {
 
     @Test
     fun captureStateParserToleratesMissingFields() {
+        // Parser serves unsolicited 264 pushes; 266 is WB config (#90).
+        @Suppress("DEPRECATION")
         val parse = CommandTable.CAM_GET_STATE.parse!!
         val f = ResponseParser().parseFrame("1&0&2&state:1;bulb:0;c:5;")!!
         assertEquals(CommandTable.CaptureState(1, 0, 5), parse(f))
@@ -190,7 +192,7 @@ class CommandTableTest {
             CommandTable.CAM_GET_COLOR, CommandTable.CAM_SET_COLOR,
             CommandTable.CAM_GET_SHUTTER, CommandTable.CAM_SET_SHUTTER,
             CommandTable.CAM_GET_CAPTURE_MODE, CommandTable.CAM_SET_CAPTURE_MODE,
-            CommandTable.CAM_GET_STATE, CommandTable.CAM_CAPTURE,
+            @Suppress("DEPRECATION") CommandTable.CAM_GET_STATE, CommandTable.CAM_CAPTURE,
         )
         for (d in all) {
             assertTrue(d.code in dev.openpolaris.core.protocol.Codes.CAMERA_BASE..dev.openpolaris.core.protocol.Codes.CAMERA_END,

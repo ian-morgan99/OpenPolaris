@@ -193,7 +193,8 @@ class SimulatedMount {
                     queue("1&" + Codes.CAM_GET_EV + "&2&ev:$evIndex;ret:0;#")
                 }
                 265 -> { evIndex = fields["ev"]?.toIntOrNull() ?: evIndex; queue("1&265&2&ret:0;#") }
-                266 -> queue("1&266&2&state:${if (tracking) 1 else 0};bulb:0;c:0;#")
+                // 266 is WB config on live firmware (issue #90), not capture state.
+                266 -> queue("1&266&2&RD:1;V:$wbIndex;R:Auto,Daylight,Cloudy,Shade;#")
                 // 3b.5: auto-level primitives. 547/548/549 are live-confirmed
                 // (docs/POLARIS-FUNCTIONS-REPORT.md §2.3); FeatureFlags.autoLevel
                 // is now ON by default. The simulator still emits converging

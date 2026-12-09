@@ -309,9 +309,10 @@ data class CameraInfo(
     companion object {
         /**
          * Merge one parameter from a single response frame into a [CameraInfo].
-         * Unknown codes produce an unchanged copy. Note: 266 (CAM_GET_STATE)
-         * and capture responses (264 subtype 4) are NOT merged here — those produce a
-         * [CommandTable.CaptureState] instead and have their own pipeline.
+         * Unknown codes produce an unchanged copy. Note: 266 is WB config
+         * (`BenroCamera.GET_WB_INFO`, issue #90) and capture responses
+         * (264 subtype 4) are NOT merged here — capture lifecycle arrives
+         * as unsolicited 264 pushes with their own pipeline.
          */
         fun fromFrame(code: Int, f: ResponseParser.Frame, current: CameraInfo = CameraInfo()): CameraInfo {
             fun int(key: String): Int? = f.int(key)

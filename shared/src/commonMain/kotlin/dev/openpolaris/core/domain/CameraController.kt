@@ -765,6 +765,175 @@ class CameraController(private val session: MountSession) {
     }
 
     /**
+     * Result of one HDR step (280). The stock parser (`parseSP_HDR`)
+     * extracts `step:`, `ret:` and `state:`; success requires an explicit
+     * non-negative `ret`.
+     */
+    data class HdrResult(
+        val code: Int,
+        val step: Int,
+        val sent: Boolean = true,
+        val accepted: Boolean = false,
+        val error: String? = null,
+        val raw: String? = null,
+        val ret: Int? = null,
+        val state: String? = null,
+    )
+
+    /**
+     * HDR workflow (280, subtype 2), derived from the Benro Connect APK
+     * (`PolarisOrderCommunication.SP_HDR_*`, issue #84): step 1 start
+     * (`isp:<0|1>;<params>` — note isp precedes the opaque parameter string,
+     * unlike focus-stack), step 2 end, step 3 complete, step 4 cancel.
+     * Qualification-only: no UI until hardware passes (#63).
+     */
+    suspend fun hdrStart(parameters: String, isp: Boolean): HdrResult {
+        if (parameters.isBlank()) return HdrResult(
+            code = Codes.BenroCamera.HDR, step = 1, sent = false,
+            error = "HDR start parameters must not be blank",
+        )
+        return sendHdrStep(1, "step:1;isp:${if (isp) 1 else 0};" + parameters)
+    }
+
+    suspend fun hdrEnd(): HdrResult = sendHdrStep(2, "step:2;")
+
+    suspend fun hdrComplete(): HdrResult = sendHdrStep(3, "step:3;")
+
+    suspend fun hdrCancel(): HdrResult = sendHdrStep(4, "step:4;")
+
+    private suspend fun sendHdrStep(step: Int, payload: String): HdrResult {
+        var writeAttempted = false
+        val reply = session.request(
+            code = Codes.BenroCamera.HDR,
+            payload = payload,
+            timeoutMs = 10_000,
+            subtype = 2,
+            onWriteAttempted = { writeAttempted = true },
+        ) { it }
+        return when (reply) {
+            is MountSession.CmdResult.Ok -> {
+                val ret = reply.value.int("ret")
+                HdrResult(
+                    code = Codes.BenroCamera.HDR,
+                    step = step,
+                    sent = writeAttempted,
+                    accepted = ret != null && ret >= 0,
+                    raw = reply.value.raw.orEmpty(),
+                    ret = ret,
+                    state = reply.value["state"]?.trim(),
+                )
+            }
+            is MountSession.CmdResult.Timeout -> HdrResult(
+                Codes.BenroCamera.HDR, step, sent = writeAttempted,
+                error = "TIMEOUT", raw = "TIMEOUT",
+            )
+            is MountSession.CmdResult.ProtocolError -> HdrResult(
+                Codes.BenroCamera.HDR, step, sent = writeAttempted,
+                error = reply.message, raw = "ERROR: ${reply.message}",
+            )
+        }
+    }
+
+    /**
+     * Result of one panorama step (271). The stock parser
+     * (`parseSP_PANORAMIC`) extracts `step:`, `ret:`, `num:`, `state:` and
+     * `pause:`; success requires an explicit non-negative `ret`.
+     */
+    data class PanoramaResult(
+        val code: Int,
+        val step: Int,
+        val sent: Boolean = true,
+        val accepted: Boolean = false,
+        val error: String? = null,
+        val raw: String? = null,
+        val ret: Int? = null,
+        val state: String? = null,
+        val num: Int? = null,
+        val pause: String? = null,
+    )
+
+    /**
+     * Panorama workflow (271, subtype 2), derived from the Benro Connect APK
+     * (`PolarisOrderCommunication.SP_PANORAMIC_*`, issue #85). This resolves
+     * the documented 271 conflict: the APK proves 271 is panorama, so the
+     * legacy inferred `CAM_SET_IMG_SIZE` name is deprecated (kept only for
+     * simulator/test compatibility) and must not be used for new work.
+     *
+     * START payload: `<params>isp:<0|1>;bgsem:<15|0>;num:<n>;bulb:<sec>;`
+     * plus optional `dir:<0|1>;` in the 7-arg overload. Steps: 3 completion
+     * number, 4 end, 5 completion, 6 cancel. Qualification-only: no UI
+     * until hardware passes (#63).
+     */
+    suspend fun panoramaStart(
+        parameters: String,
+        num: Int,
+        isp: Boolean,
+        peopleRemove: Boolean,
+        bulbSeconds: Int,
+        direction: Boolean? = null,
+    ): PanoramaResult {
+        if (parameters.isBlank() || num < 0 || bulbSeconds < 0) return PanoramaResult(
+            code = Codes.BenroCamera.PANORAMIC, step = 1, sent = false,
+            error = "Unsupported panorama start num=$num bulb=$bulbSeconds blank=${parameters.isBlank()}",
+        )
+        val payload = buildString {
+            append(parameters)
+            append("isp:${if (isp) 1 else 0};")
+            append("bgsem:${if (peopleRemove) 15 else 0};")
+            append("num:$num;bulb:$bulbSeconds;")
+            if (direction != null) append("dir:${if (direction) 1 else 0};")
+        }
+        return sendPanoramaStep(1, payload)
+    }
+
+    suspend fun panoramaCompletionNumber(): PanoramaResult =
+        sendPanoramaStep(3, "step:3;")
+
+    suspend fun panoramaEnd(): PanoramaResult =
+        sendPanoramaStep(4, "step:4;")
+
+    suspend fun panoramaCompletion(): PanoramaResult =
+        sendPanoramaStep(5, "step:5;")
+
+    suspend fun panoramaCancel(): PanoramaResult =
+        sendPanoramaStep(6, "step:6;")
+
+    private suspend fun sendPanoramaStep(step: Int, payload: String): PanoramaResult {
+        var writeAttempted = false
+        val reply = session.request(
+            code = Codes.BenroCamera.PANORAMIC,
+            payload = payload,
+            timeoutMs = 10_000,
+            subtype = 2,
+            onWriteAttempted = { writeAttempted = true },
+        ) { it }
+        return when (reply) {
+            is MountSession.CmdResult.Ok -> {
+                val ret = reply.value.int("ret")
+                PanoramaResult(
+                    code = Codes.BenroCamera.PANORAMIC,
+                    step = step,
+                    sent = writeAttempted,
+                    accepted = ret != null && ret >= 0,
+                    raw = reply.value.raw.orEmpty(),
+                    ret = ret,
+                    state = reply.value["state"]?.trim(),
+                    num = reply.value.int("num"),
+                    pause = reply.value["pause"]?.trim(),
+                )
+            }
+            is MountSession.CmdResult.Timeout -> PanoramaResult(
+                Codes.BenroCamera.PANORAMIC, step, sent = writeAttempted,
+                error = "TIMEOUT", raw = "TIMEOUT",
+            )
+            is MountSession.CmdResult.ProtocolError -> PanoramaResult(
+                Codes.BenroCamera.PANORAMIC, step, sent = writeAttempted,
+                error = reply.message, raw = "ERROR: ${reply.message}",
+            )
+        }
+    }
+
+    /**
      * Start or stop still-photo recording (264 subtype 2). This deliberately
      * remains separate from [capture], whose 264 subtype-4 contract is a single
      * still shutter release. Bulb seconds must be non-negative; `c` accepts the

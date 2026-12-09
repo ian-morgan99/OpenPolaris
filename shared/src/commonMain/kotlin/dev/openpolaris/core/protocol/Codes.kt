@@ -190,6 +190,15 @@ object Codes {
     const val CAM_GET_FOCUS = 268
     const val CAM_SET_FOCUS = 269
     const val CAM_GET_IMG_SIZE = 270
+    /**
+     * Code 271 is the panorama workflow (`BenroCamera.PANORAMIC`) per the
+     * Benro Connect APK decompile (issue #85), not an image-size setter.
+     * Kept as a deprecated alias for simulator/test compatibility only.
+     */
+    @Deprecated(
+        "271 is panorama (BenroCamera.PANORAMIC), not image size (issue #85).",
+        level = DeprecationLevel.WARNING,
+    )
     const val CAM_SET_IMG_SIZE = 271
     const val CAM_GET_IMG_FMT = 272
     const val CAM_SET_IMG_FMT = 273

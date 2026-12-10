@@ -41,6 +41,28 @@ delete/format or card swap) is the unblock.
 
 Filed: patcher#409 (corrected diagnosis: Pentax card full).
 
+## Pentax-card delete attempt via direct gphoto2 (2026-12-10, later)
+
+Per polaris-debugging §3 (stop pgphoto via pidfile, direct CLI with
+Stage-2 paths, one bounded SSH session):
+
+- `--storage-info`: Pentax SD1 total 61,038,592 KB, **free 50,176 KB**
+  — card is full. 47 files (RAW+JPEG pairs) in DCIM/102_1203 etc.
+- `--delete-file` (PTP DeleteObject 0x100b): body refuses with
+  **Access Denied (0x200f)** for every file. The Pentax vendor opcode
+  0x900e is DeleteTransferCandidate (post-capture cleanup only, per
+  IT2 MtpDeleteTransferCandidate) — not a general card delete.
+- Conclusion: PTP cannot delete existing Pentax card files in this
+  session state. Freeing the card requires in-camera delete/format
+  (operator action).
+
+## Recovery defect found during restart
+
+After the direct-CLI session, `/app/restart_gphoto` (x2) leaves the
+camera at `286 state:-2` indefinitely (USB fine, pgphoto serving
+9090, init never completes) — resident PTP session not recovered.
+Filed as patcher#410. Recovery needs a camera power cycle.
+
 ## Preview performance: ~0.1 fps (known defect)
 
 20 s stream: 50,638 bytes, 2 JPEG frames. Matches patcher#374
@@ -59,5 +81,6 @@ unsendable — which produced a misleading `state:-1005` on first try.
 ## Not proven
 
 - Capture success (blocked by full Pentax card — operator action: free/swap card, then retry)
+- Camera recovery from state:-2 without power cycle (patcher#410)
 - Settings writes beyond ISO (WB/EV/aperture/shutter use same path)
 - K-3 III anything (not attached this session)

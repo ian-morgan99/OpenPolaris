@@ -61,7 +61,13 @@ Stage-2 paths, one bounded SSH session):
 After the direct-CLI session, `/app/restart_gphoto` (x2) leaves the
 camera at `286 state:-2` indefinitely (USB fine, pgphoto serving
 9090, init never completes) — resident PTP session not recovered.
-Filed as patcher#410. Recovery needs a camera power cycle.
+Filed as patcher#410.
+
+**Recovery (verified):** a Polaris reboot (`/sbin/reboot`, uptime
+reset proven) clears the wedged session — `286 state:1` returns
+within ~30 s, no camera power cycle needed. Capture then fails only
+with the expected StoreFull (`-115`) from the full Pentax card,
+confirming the session itself is clean.
 
 ## Preview performance: ~0.1 fps (known defect)
 
@@ -81,6 +87,5 @@ unsendable — which produced a misleading `state:-1005` on first try.
 ## Not proven
 
 - Capture success (blocked by full Pentax card — operator action: free/swap card, then retry)
-- Camera recovery from state:-2 without power cycle (patcher#410)
 - Settings writes beyond ISO (WB/EV/aperture/shutter use same path)
 - K-3 III anything (not attached this session)

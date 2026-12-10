@@ -934,6 +934,370 @@ class CameraController(private val session: MountSession) {
     }
 
     /**
+     * Result of one sun-shot step (277). The stock parser
+     * (`parseSP_SUN_SHOT`) extracts `step:` and `ret:`; success requires an
+     * explicit non-negative `ret`.
+     */
+    data class SunShotResult(
+        val code: Int,
+        val step: Int,
+        val sent: Boolean = true,
+        val accepted: Boolean = false,
+        val error: String? = null,
+        val raw: String? = null,
+        val ret: Int? = null,
+    )
+
+    /**
+     * Sun-shot workflow (277, subtype 2), derived from the Benro Connect APK
+     * (`PolarisOrderCommunication.SP_SUN_SHOT_*`, issue #86): START passes the
+     * shooting-model parameter string through opaquely (no step prefix);
+     * step 2 cancel, step 3 end, step 4 complete, step 5 appointment-end.
+     * Qualification-only: no UI until hardware passes (#63).
+     */
+    suspend fun sunShotStart(parameters: String): SunShotResult {
+        if (parameters.isBlank()) return SunShotResult(
+            code = Codes.BenroCamera.SUN_SHOT, step = 1, sent = false,
+            error = "Sun-shot start parameters must not be blank",
+        )
+        return sendSunShotStep(1, parameters)
+    }
+
+    suspend fun sunShotCancel(): SunShotResult = sendSunShotStep(2, "step:2;")
+
+    suspend fun sunShotEnd(): SunShotResult = sendSunShotStep(3, "step:3;")
+
+    suspend fun sunShotComplete(): SunShotResult = sendSunShotStep(4, "step:4;")
+
+    suspend fun sunShotAppointmentEnd(): SunShotResult = sendSunShotStep(5, "step:5;")
+
+    private suspend fun sendSunShotStep(step: Int, payload: String): SunShotResult {
+        var writeAttempted = false
+        val reply = session.request(
+            code = Codes.BenroCamera.SUN_SHOT,
+            payload = payload,
+            timeoutMs = 10_000,
+            subtype = 2,
+            onWriteAttempted = { writeAttempted = true },
+        ) { it }
+        return when (reply) {
+            is MountSession.CmdResult.Ok -> {
+                val ret = reply.value.int("ret")
+                SunShotResult(
+                    code = Codes.BenroCamera.SUN_SHOT,
+                    step = step,
+                    sent = writeAttempted,
+                    accepted = ret != null && ret >= 0,
+                    raw = reply.value.raw.orEmpty(),
+                    ret = ret,
+                )
+            }
+            is MountSession.CmdResult.Timeout -> SunShotResult(
+                Codes.BenroCamera.SUN_SHOT, step, sent = writeAttempted,
+                error = "TIMEOUT", raw = "TIMEOUT",
+            )
+            is MountSession.CmdResult.ProtocolError -> SunShotResult(
+                Codes.BenroCamera.SUN_SHOT, step, sent = writeAttempted,
+                error = reply.message, raw = "ERROR: ${reply.message}",
+            )
+        }
+    }
+
+    /**
+     * Result of one PLC/precompile step (283). The stock parser
+     * (`parseSP_PLC`) extracts `step:` and `ret:`.
+     */
+    data class PlcResult(
+        val code: Int,
+        val step: Int,
+        val sent: Boolean = true,
+        val accepted: Boolean = false,
+        val error: String? = null,
+        val raw: String? = null,
+        val ret: Int? = null,
+    )
+
+    /**
+     * PLC / precompile-shot workflow (283, subtype 2), derived from the Benro
+     * Connect APK (`PolarisOrderCommunication.SP_PRECOMPILE_SHOT_*` +
+     * `parseSP_PLC`, issue #86): step 1 start, step 2 parameter submission
+     * (opaque payload), step 3 end-point (`step:3;<params>`), step 4
+     * appointment time (`step:4;time:<t>;`), step 5 runtime query, step 6
+     * cancel. Qualification-only: no UI until hardware passes (#63).
+     */
+    suspend fun plcStart(): PlcResult = sendPlcStep(1, "step:1;")
+
+    suspend fun plcSendParameter(payload: String): PlcResult {
+        if (payload.isBlank()) return PlcResult(
+            code = Codes.BenroCamera.PLC, step = 2, sent = false,
+            error = "PLC parameter payload must not be blank",
+        )
+        return sendPlcStep(2, payload)
+    }
+
+    suspend fun plcEndPoint(parameters: String): PlcResult {
+        if (parameters.isBlank()) return PlcResult(
+            code = Codes.BenroCamera.PLC, step = 3, sent = false,
+            error = "PLC end-point parameters must not be blank",
+        )
+        return sendPlcStep(3, "step:3;" + parameters)
+    }
+
+    suspend fun plcSetAppointmentTime(time: String): PlcResult {
+        if (time.isBlank()) return PlcResult(
+            code = Codes.BenroCamera.PLC, step = 4, sent = false,
+            error = "PLC appointment time must not be blank",
+        )
+        return sendPlcStep(4, "step:4;time:$time;")
+    }
+
+    suspend fun plcRuntime(): PlcResult = sendPlcStep(5, "step:5;")
+
+    suspend fun plcCancel(): PlcResult = sendPlcStep(6, "step:6;")
+
+    private suspend fun sendPlcStep(step: Int, payload: String): PlcResult {
+        var writeAttempted = false
+        val reply = session.request(
+            code = Codes.BenroCamera.PLC,
+            payload = payload,
+            timeoutMs = 10_000,
+            subtype = 2,
+            onWriteAttempted = { writeAttempted = true },
+        ) { it }
+        return when (reply) {
+            is MountSession.CmdResult.Ok -> {
+                val ret = reply.value.int("ret")
+                PlcResult(
+                    code = Codes.BenroCamera.PLC,
+                    step = step,
+                    sent = writeAttempted,
+                    accepted = ret != null && ret >= 0,
+                    raw = reply.value.raw.orEmpty(),
+                    ret = ret,
+                )
+            }
+            is MountSession.CmdResult.Timeout -> PlcResult(
+                Codes.BenroCamera.PLC, step, sent = writeAttempted,
+                error = "TIMEOUT", raw = "TIMEOUT",
+            )
+            is MountSession.CmdResult.ProtocolError -> PlcResult(
+                Codes.BenroCamera.PLC, step, sent = writeAttempted,
+                error = reply.message, raw = "ERROR: ${reply.message}",
+            )
+        }
+    }
+
+    /**
+     * Result of one people-removal step (289). The stock parser
+     * (`parseSP_REMOVE_PEOPLE_SHOT`) extracts `step:` and `ret:`.
+     */
+    data class PeopleRemovalResult(
+        val code: Int,
+        val step: Int,
+        val sent: Boolean = true,
+        val accepted: Boolean = false,
+        val error: String? = null,
+        val raw: String? = null,
+        val ret: Int? = null,
+    )
+
+    /**
+     * People-removal workflow (289, subtype 2), derived from the Benro
+     * Connect APK (`PolarisOrderCommunication.SP_REMOVE_PEOPLE_SHOT_*`,
+     * issue #86): step 1 start (`bulb:<sec>;num:<n>;`), step 2 count query,
+     * step 3 end, step 4 complete, step 5 cancel. Qualification-only.
+     */
+    suspend fun peopleRemovalStart(bulbSeconds: Int, num: Int): PeopleRemovalResult {
+        if (bulbSeconds < 0 || num < 0) return PeopleRemovalResult(
+            code = Codes.BenroCamera.REMOVE_PEOPLE_SHOT, step = 1, sent = false,
+            error = "Unsupported people-removal start bulb=$bulbSeconds num=$num",
+        )
+        return sendPeopleRemovalStep(1, "step:1;bulb:$bulbSeconds;num:$num;")
+    }
+
+    suspend fun peopleRemovalNum(): PeopleRemovalResult =
+        sendPeopleRemovalStep(2, "step:2;")
+
+    suspend fun peopleRemovalEnd(): PeopleRemovalResult =
+        sendPeopleRemovalStep(3, "step:3;")
+
+    suspend fun peopleRemovalComplete(): PeopleRemovalResult =
+        sendPeopleRemovalStep(4, "step:4;")
+
+    suspend fun peopleRemovalCancel(): PeopleRemovalResult =
+        sendPeopleRemovalStep(5, "step:5;")
+
+    private suspend fun sendPeopleRemovalStep(step: Int, payload: String): PeopleRemovalResult {
+        var writeAttempted = false
+        val reply = session.request(
+            code = Codes.BenroCamera.REMOVE_PEOPLE_SHOT,
+            payload = payload,
+            timeoutMs = 10_000,
+            subtype = 2,
+            onWriteAttempted = { writeAttempted = true },
+        ) { it }
+        return when (reply) {
+            is MountSession.CmdResult.Ok -> {
+                val ret = reply.value.int("ret")
+                PeopleRemovalResult(
+                    code = Codes.BenroCamera.REMOVE_PEOPLE_SHOT,
+                    step = step,
+                    sent = writeAttempted,
+                    accepted = ret != null && ret >= 0,
+                    raw = reply.value.raw.orEmpty(),
+                    ret = ret,
+                )
+            }
+            is MountSession.CmdResult.Timeout -> PeopleRemovalResult(
+                Codes.BenroCamera.REMOVE_PEOPLE_SHOT, step, sent = writeAttempted,
+                error = "TIMEOUT", raw = "TIMEOUT",
+            )
+            is MountSession.CmdResult.ProtocolError -> PeopleRemovalResult(
+                Codes.BenroCamera.REMOVE_PEOPLE_SHOT, step, sent = writeAttempted,
+                error = reply.message, raw = "ERROR: ${reply.message}",
+            )
+        }
+    }
+
+    /**
+     * Result of one holy-grail step (305). The stock parser
+     * (`parseSP_HOLY_GRAIL`) extracts `step:`, `ret:` and `state:`.
+     */
+    data class HolyGrailResult(
+        val code: Int,
+        val step: Int,
+        val sent: Boolean = true,
+        val accepted: Boolean = false,
+        val error: String? = null,
+        val raw: String? = null,
+        val ret: Int? = null,
+        val state: String? = null,
+    )
+
+    /**
+     * Holy-grail (day-to-night ramp) settings (305, subtype 2), derived from
+     * the Benro Connect APK (`PolarisOrderCommunication.SP_HOLY_GRAIL_*`,
+     * issue #86): step 1/2 grail-model set/get, step 3/4 priority set/get
+     * (`priority:<a>,<b>,<c>;`), step 5/6 ISO set/get, step 7/8 aperture
+     * set/get, step 9/10 shutter set/get, step 11 brightness-curve set
+     * (`startTime:<HH,MM>;nodeCnt:<n>;para:<offset,brightness,...>;`),
+     * step 12 brightness get. Qualification-only: no UI until hardware
+     * passes (#63).
+     */
+    suspend fun holyGrailSetModel(enabled: Boolean): HolyGrailResult =
+        sendHolyGrailStep(1, "step:1;state:${if (enabled) 1 else 0};")
+
+    suspend fun holyGrailGetModel(): HolyGrailResult =
+        sendHolyGrailStep(2, "step:2;")
+
+    suspend fun holyGrailSetPriority(a: Int, b: Int, c: Int): HolyGrailResult {
+        if (a < 0 || b < 0 || c < 0) return HolyGrailResult(
+            code = Codes.BenroCamera.HOLY_GRAIL, step = 3, sent = false,
+            error = "Unsupported holy-grail priority $a,$b,$c",
+        )
+        return sendHolyGrailStep(3, "step:3;priority:$a,$b,$c;")
+    }
+
+    suspend fun holyGrailGetPriority(): HolyGrailResult =
+        sendHolyGrailStep(4, "step:4;")
+
+    suspend fun holyGrailSetIso(enabled: Boolean, from: Int, to: Int): HolyGrailResult {
+        if (from < 0 || to < 0) return HolyGrailResult(
+            code = Codes.BenroCamera.HOLY_GRAIL, step = 5, sent = false,
+            error = "Unsupported holy-grail ISO $from,$to",
+        )
+        return sendHolyGrailStep(5, "step:5;state:${if (enabled) 1 else 0};iso:$from,$to;")
+    }
+
+    suspend fun holyGrailGetIso(): HolyGrailResult =
+        sendHolyGrailStep(6, "step:6;")
+
+    suspend fun holyGrailSetF(enabled: Boolean, from: Float, to: Float): HolyGrailResult {
+        if (from < 0f || to < 0f) return HolyGrailResult(
+            code = Codes.BenroCamera.HOLY_GRAIL, step = 7, sent = false,
+            error = "Unsupported holy-grail f $from,$to",
+        )
+        return sendHolyGrailStep(7, "step:7;state:${if (enabled) 1 else 0};f:${formatHolyGrailFloat(from)},${formatHolyGrailFloat(to)};")
+    }
+
+    suspend fun holyGrailGetF(): HolyGrailResult =
+        sendHolyGrailStep(8, "step:8;")
+
+    suspend fun holyGrailSetShutter(enabled: Boolean, values: List<String>): HolyGrailResult {
+        if (values.isEmpty() || values.any { it.isBlank() }) return HolyGrailResult(
+            code = Codes.BenroCamera.HOLY_GRAIL, step = 9, sent = false,
+            error = "Holy-grail shutter values must not be empty/blank",
+        )
+        return sendHolyGrailStep(9, "step:9;state:${if (enabled) 1 else 0};s:${values.joinToString(",")};")
+    }
+
+    suspend fun holyGrailGetShutter(): HolyGrailResult =
+        sendHolyGrailStep(10, "step:10;")
+
+    /**
+     * Brightness-curve set (step 11). [startTime] is `HH,MM` as built by the
+     * stock app; [nodes] are `(minuteOffset, brightness)` pairs rendered as
+     * `offset,brightness` comma-joined, mirroring the APK builder.
+     */
+    suspend fun holyGrailSetBrightness(
+        startTime: String,
+        nodes: List<Pair<Int, Float>>,
+    ): HolyGrailResult {
+        if (startTime.isBlank() || nodes.isEmpty()) return HolyGrailResult(
+            code = Codes.BenroCamera.HOLY_GRAIL, step = 11, sent = false,
+            error = "Holy-grail brightness needs startTime and at least one node",
+        )
+        val para = nodes.joinToString(",") { (offset, brightness) ->
+            "$offset,${formatHolyGrailFloat(brightness)}"
+        }
+        return sendHolyGrailStep(11, "step:11;startTime:$startTime;nodeCnt:${nodes.size};para:$para;")
+    }
+
+    suspend fun holyGrailGetBrightness(): HolyGrailResult =
+        sendHolyGrailStep(12, "step:12;")
+
+    private suspend fun sendHolyGrailStep(step: Int, payload: String): HolyGrailResult {
+        var writeAttempted = false
+        val reply = session.request(
+            code = Codes.BenroCamera.HOLY_GRAIL,
+            payload = payload,
+            timeoutMs = 10_000,
+            subtype = 2,
+            onWriteAttempted = { writeAttempted = true },
+        ) { it }
+        return when (reply) {
+            is MountSession.CmdResult.Ok -> {
+                val ret = reply.value.int("ret")
+                HolyGrailResult(
+                    code = Codes.BenroCamera.HOLY_GRAIL,
+                    step = step,
+                    sent = writeAttempted,
+                    accepted = ret != null && ret >= 0,
+                    raw = reply.value.raw.orEmpty(),
+                    ret = ret,
+                    state = reply.value["state"]?.trim(),
+                )
+            }
+            is MountSession.CmdResult.Timeout -> HolyGrailResult(
+                Codes.BenroCamera.HOLY_GRAIL, step, sent = writeAttempted,
+                error = "TIMEOUT", raw = "TIMEOUT",
+            )
+            is MountSession.CmdResult.ProtocolError -> HolyGrailResult(
+                Codes.BenroCamera.HOLY_GRAIL, step, sent = writeAttempted,
+                error = reply.message, raw = "ERROR: ${reply.message}",
+            )
+        }
+    }
+
+    /** Stock app formats holy-grail floats with one decimal (`%.1f`). */
+    private fun formatHolyGrailFloat(v: Float): String {
+        val scaled = kotlin.math.round(v * 10f).toInt()
+        val sign = if (scaled < 0) "-" else ""
+        val abs = kotlin.math.abs(scaled)
+        return "$sign${abs / 10}.${abs % 10}"
+    }
+
+    /**
      * Start or stop still-photo recording (264 subtype 2). This deliberately
      * remains separate from [capture], whose 264 subtype-4 contract is a single
      * still shutter release. Bulb seconds must be non-negative; `c` accepts the

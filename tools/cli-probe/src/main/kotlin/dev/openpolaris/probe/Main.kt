@@ -59,10 +59,10 @@ private fun openSocket(host: String, port: Int, readTimeoutMs: Int = 3000): Sock
     return s
 }
 
-private fun parsePayloadToBuilder(code: Int, payload: String?): ByteArray {
-    if (payload.isNullOrEmpty()) return command(code)
+private fun parsePayloadToBuilder(code: Int, payload: String?, subtype: Int = 2): ByteArray {
+    if (payload.isNullOrEmpty()) return CommandBuilder(code, subtype).build()
     val parts = payload.split(';').filter { it.isNotBlank() }
-    val builder = CommandBuilder(code)
+    val builder = CommandBuilder(code, subtype)
     for (p in parts) {
         val i = p.indexOf(':')
         if (i <= 0) {
@@ -118,16 +118,28 @@ private fun pollStatus(args: Array<String>) {
 
 private fun sendOnce(args: Array<String>) {
     if (args.isEmpty()) {
-        System.err.println("usage: send <code> [payload] [host] [port]")
+        System.err.println("usage: send <code> [payload] [host] [port] [--subtype N]")
         exitProcess(2)
     }
     val code = args[0].toIntOrNull() ?: run {
         System.err.println("invalid code: ${args[0]}"); exitProcess(2)
     }
-    val payload = args.getOrNull(1)
-    val host = defaultHost(args, 2)
-    val port = defaultPort(args, 3)
-    val frame = parsePayloadToBuilder(code, payload)
+    // Optional --subtype N (e.g. 4 for the verified still-capture frame
+    // 1&264&4&state:1;bulb:0;c:-1;#). Default 2 preserves prior behaviour.
+    val subtypeIdx = args.indexOf("--subtype")
+    val subtype = if (subtypeIdx >= 0) {
+        args.getOrNull(subtypeIdx + 1)?.toIntOrNull() ?: run {
+            System.err.println("--subtype needs an integer"); exitProcess(2)
+        }
+    } else {
+        2
+    }
+    val positional = args.filterIndexed { i, _ -> subtypeIdx < 0 || (i != subtypeIdx && i != subtypeIdx + 1) }
+        .toTypedArray()
+    val payload = positional.getOrNull(1)
+    val host = defaultHost(positional, 2)
+    val port = defaultPort(positional, 3)
+    val frame = parsePayloadToBuilder(code, payload, subtype)
     println("→ $host:$port  ${String(frame, Charsets.US_ASCII).trim()}")
     openSocket(host, port).use { socket ->
         // The real mount returns frames terminated by '#'. We don't know if it

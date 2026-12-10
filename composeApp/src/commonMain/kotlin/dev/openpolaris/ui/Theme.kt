@@ -32,6 +32,9 @@ private val NightColors = darkColorScheme(
     onSurfaceVariant = Color(0xFFBDBDBD),
     error = Color(0xFFFF8A80),
     outline = Color(0xFF5C1410),
+    // Issue #67: explicit disabled-state surface so disabled controls stay
+    // readable instead of alpha-blending toward invisible.
+    surfaceDim = Color(0xFF0A0A0A),
 )
 
 /**
@@ -56,6 +59,10 @@ private val DimNightColors = darkColorScheme(
     onSurfaceVariant = Color(0xFF7D7D7D),
     error = Color(0xFFB76560),
     outline = Color(0xFF3D100E),
+    // Issue #67: pin an explicit dim surface so disabled containers stay
+    // distinguishable from the true-black background instead of blending
+    // into it ("whole app looks inactive" when disconnected).
+    surfaceDim = Color(0xFF050505),
 )
 
 private val NightTypography = Typography(

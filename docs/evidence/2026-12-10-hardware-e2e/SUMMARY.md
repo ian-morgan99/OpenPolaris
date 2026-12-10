@@ -91,10 +91,20 @@ unsendable — which produced a misleading `state:-1005` on first try.
 - **AF (262 jog)**: reaches pgphoto (`change focus mode ret 0` in
   Clog) but the reply to the app is `ret:-1` and no 262 frame arrives
   at a listening client — patcher#407/#405 class. NOT resolved.
+  Evidence commented on patcher#407.
 - **Value setting**: ISO verified E2E (SET ret:0, readback, restore).
   EV broken this session: 267 readback empty (`RD:0;V:;R:;`) and
   SET 260 returns `ret:-2110`. Earlier today 267 returned full lists;
   regression appeared after the reboot cycle. NOT resolved.
+  Filed as patcher#411 (cf. #314 first-attempt -2110 family).
+
+Ownership control (direct CLI below pgphoto) attempted 2026-12-10:
+session open fails "Pentax state is busy or unknown" for EV and ISO
+alike after repeated kill cycles — the wedge is now camera-side and
+needs a camera power cycle to clear. Ownership therefore stands as:
+EV/AF/liveview defects are patcher-side (pgphoto/Stage-2/MJPEG);
+libgphoto2 ownership unproven until the direct control can run.
+Liveview re-measured ~0.1 fps, commented on patcher#374.
 
 ## Not proven
 

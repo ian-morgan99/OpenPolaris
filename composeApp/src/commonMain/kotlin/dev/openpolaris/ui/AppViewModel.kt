@@ -7459,6 +7459,10 @@ class AppViewModel(
                     sizeBytes = it.sizeBytes,
                 )
             },
+            // Issue #57 follow-up: bounded AppLog excerpt (redacted at
+            // render time by SupportBundleDocument).
+            appLogExcerpt = dev.openpolaris.core.domain.AppLog.exportText(maxBytes = 8 * 1024)
+                .takeIf { it.isNotBlank() },
         )
         if (!supportBundleExportController.prepare(snapshot)) {
             supportBundleExportState = supportBundleExportController.state

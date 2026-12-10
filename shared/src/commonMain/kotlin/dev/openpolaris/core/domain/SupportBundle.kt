@@ -31,6 +31,12 @@ data class SupportBundleSnapshot(
     val rawFrameLoggingEnabled: Boolean,
     val captureTimeline: List<SupportBundleTimelineEntry> = emptyList(),
     val publication: SupportBundlePublication? = null,
+    /**
+     * Bounded, redacted AppLog excerpt (issue #57 follow-up). Rendered
+     * through the same credential redaction as every other field and
+     * capped well inside the bundle size limit.
+     */
+    val appLogExcerpt: String? = null,
 ) {
     init {
         require(generatedAtEpochMs >= 0L) { "support bundle time must be non-negative" }
@@ -90,6 +96,14 @@ object SupportBundleDocument {
             line("slow_motion_blockers", snapshot.slowMotionBlockers.joinToString(" | "))
             line("raw_frame_logging", if (snapshot.rawFrameLoggingEnabled) "enabled" else "disabled")
             line("raw_logs", "not included by this bounded export")
+            snapshot.appLogExcerpt?.let { excerpt ->
+                // Excerpt lines pass through the same redaction/bounding
+                // as scalar fields; the bundle size require below is the
+                // hard backstop.
+                excerpt.lines().takeLast(40).forEachIndexed { index, entry ->
+                    line("app_log_" + index, entry)
+                }
+            }
             line("redaction", "hostnames, credentials, mount-local paths and raw camera bytes omitted")
 
             snapshot.captureTimeline.takeLast(20).forEachIndexed { index, entry ->

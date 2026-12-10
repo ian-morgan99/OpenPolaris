@@ -11,6 +11,7 @@ class SupportBundleTest {
     private fun snapshot(
         timeline: List<SupportBundleTimelineEntry> = emptyList(),
         publication: SupportBundlePublication? = null,
+        appLogExcerpt: String? = null,
     ) = SupportBundleSnapshot(
         appBuild = "test-build",
         generatedAtEpochMs = 1234L,
@@ -32,6 +33,7 @@ class SupportBundleTest {
         rawFrameLoggingEnabled = false,
         captureTimeline = timeline,
         publication = publication,
+        appLogExcerpt = appLogExcerpt,
     )
 
     @Test
@@ -54,6 +56,27 @@ class SupportBundleTest {
         assertTrue("password=<redacted>" in text)
         assertFalse("endpoint_host=192.168.0.1" in text)
         assertTrue(text.endsWith("\n"))
+    }
+
+    @Test
+    fun appLogExcerptIsIncludedRedactedAndBounded() {
+        val excerpt = buildString {
+            repeat(60) { appendLine("[1][INFO][bridge] line $it password=hunter2") }
+        }
+        val text = SupportBundleDocument.render(snapshot(appLogExcerpt = excerpt))
+
+        assertTrue("app_log_0=" in text)
+        assertTrue("password=<redacted>" in text)
+        assertFalse("hunter2" in text)
+        // Bounded to the last 40 lines.
+        assertFalse("app_log_40=" in text)
+        assertTrue(text.length <= SupportBundleDocument.MAX_CHARS)
+    }
+
+    @Test
+    fun absentExcerptOmitsAppLogLines() {
+        val text = SupportBundleDocument.render(snapshot())
+        assertFalse("app_log_" in text)
     }
 
     @Test

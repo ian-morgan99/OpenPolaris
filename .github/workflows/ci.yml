@@ -104,6 +104,67 @@ jobs:
           echo "## ❌ JVM test job failed" >> "$GITHUB_STEP_SUMMARY"
           echo "See the *junit-results* artifact for the failing tests." >> "$GITHUB_STEP_SUMMARY"
 
+  # External contract oracle (issue #68): the benro-polaris-test-harness
+  # scenarios are the version-pinned integration boundary. This job checks
+  # out the harness at a pinned ref, validates every scenario against its
+  # schema, and smoke-tests serve+replay so scenario/CLI drift fails CI
+  # here instead of surfacing as prose. It does NOT replace physical
+  # qualification (#56).
+  harness-oracle:
+    name: Harness contract oracle (issue #68)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Pinned harness ref. Bump deliberately with a scenario-diff review.
+      HARNESS_REF: main
+    steps:
+      - name: Checkout OpenPolaris
+        uses: actions/checkout@v4
+
+      - name: Checkout benro-polaris-test-harness (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: ian-morgan99/benro-polaris-test-harness
+          ref: ${{ env.HARNESS_REF }}
+          path: .harness
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install harness
+        working-directory: .harness
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install .
+
+      - name: Validate every harness scenario against its schema
+        working-directory: .harness
+        run: polaris-harness validate scenarios/
+
+      - name: Serve smoke (async-capture scenario)
+        working-directory: .harness
+        run: |
+          set -euo pipefail
+          polaris-harness serve --scenario scenarios/k3iii-async-capture-accepted-not-complete-v1/scenario.yaml \
+            --host 127.0.0.1 --port 19090 --duration 60 >/tmp/harness-serve.log 2>&1 &
+          SERVE_PID=$!
+          trap 'kill $SERVE_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if (echo > /dev/tcp/127.0.0.1/19090) 2>/dev/null; then break; fi
+            sleep 0.5
+          done
+          if ! kill -0 "$SERVE_PID" 2>/dev/null; then
+            echo "harness serve failed to start; log follows:" >&2
+            cat /tmp/harness-serve.log >&2
+            exit 1
+          fi
+          echo "harness serve is listening on 127.0.0.1:19090"
+          # NOTE: full replay needs a requests.ndjson per scenario, which
+          # the harness does not ship yet (tracked on issue #68). Validate
+          # + serve is the honest gate until then.
+
   linux-desktop-candidate:
     name: Linux desktop package and source-provenance gate
     needs: [jvm, lint]

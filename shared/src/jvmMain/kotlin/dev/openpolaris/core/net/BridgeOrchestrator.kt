@@ -1,5 +1,6 @@
 package dev.openpolaris.core.net
 
+import dev.openpolaris.core.domain.AppLog
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -90,6 +91,7 @@ class BridgeOrchestrator(
         ifname: String,
         progress: suspend (String) -> Unit = {},
     ): Boolean = withContext(io) {
+        AppLog.info(TAG, "bridgeToMount start profile=$profile ifname=$ifname")
         // Best-effort BT wake. A CancellationException must propagate (the
         // owning scope was cancelled), so it is rethrown rather than folded
         // into the "try the saved Wi-Fi profile" path like an operational
@@ -105,6 +107,7 @@ class BridgeOrchestrator(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            AppLog.warn(TAG, "BT wake unconfirmed: ${e.message ?: e::class.simpleName}; trying saved profile")
             progress(
                 "BT wake did not confirm: ${e.message ?: e::class.simpleName}; " +
                     "waiting for the AP before trying the saved Wi-Fi profile"
@@ -148,10 +151,12 @@ class BridgeOrchestrator(
             }
         }
         if (!linkUp) {
+            AppLog.error(TAG, "link never came up on $ifname (woke=$woke)")
             progress("Link never came up on $ifname — is the gimbal powered on?")
             releaseFailedWakeLink()
             return@withContext false
         }
+        AppLog.info(TAG, "link up on $ifname (woke=$woke)")
 
         progress("Installing policy route for ${wifi.gimbalCidrForDebug} → $ifname")
         try {
@@ -180,6 +185,7 @@ class BridgeOrchestrator(
         }
 
         progress("Mount Wi-Fi ready on $ifname (${identity.ssid}, ${identity.bssid}, $serviceIdentity)")
+        AppLog.info(TAG, "bridge ready ifname=$ifname ssid=${identity.ssid} bssid=${identity.bssid} service=$serviceIdentity")
         true
     }
 
@@ -230,6 +236,7 @@ class BridgeOrchestrator(
         ifname: String,
         progress: suspend (String) -> Unit = {},
     ) = withContext(io) {
+        AppLog.info(TAG, "tearDown start profile=$profile ifname=$ifname")
         progress("Removing policy route on $ifname")
         runCatching { wifi.removePolicyRoute(ifname) }
         progress("Bringing $profile down")
@@ -241,6 +248,7 @@ class BridgeOrchestrator(
             lastWokenAddress = null
         }
         progress("Mount Wi-Fi torn down")
+        AppLog.info(TAG, "tearDown complete ifname=$ifname")
     }
 
     /**
@@ -389,5 +397,9 @@ class BridgeOrchestrator(
     /** Persist a successful wake address so the next wake skips discovery. */
     private fun rememberAddress(address: String) {
         runCatching { addressStore.write(address) }
+    }
+
+    private companion object {
+        const val TAG = "bridge"
     }
 }

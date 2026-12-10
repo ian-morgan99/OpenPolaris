@@ -143,10 +143,13 @@ jobs:
         working-directory: .harness
         run: polaris-harness validate scenarios/
 
-      - name: Serve smoke (async-capture scenario)
+      - name: Serve + replay smoke (scenarios with requests.ndjson)
         working-directory: .harness
         run: |
           set -euo pipefail
+          # Serve the async-capture scenario (listen check), then run a
+          # full serve+replay round-trip on every scenario that ships a
+          # requests.ndjson (currently astro-session-boundary-v1).
           polaris-harness serve --scenario scenarios/k3iii-async-capture-accepted-not-complete-v1/scenario.yaml \
             --host 127.0.0.1 --port 19090 --duration 60 >/tmp/harness-serve.log 2>&1 &
           SERVE_PID=$!
@@ -160,10 +163,30 @@ jobs:
             cat /tmp/harness-serve.log >&2
             exit 1
           fi
-          echo "harness serve is listening on 127.0.0.1:19090"
-          # NOTE: full replay needs a requests.ndjson per scenario, which
-          # the harness does not ship yet (tracked on issue #68). Validate
-          # + serve is the honest gate until then.
+          kill $SERVE_PID 2>/dev/null || true
+          sleep 1
+          found=0
+          for req in scenarios/*/requests.ndjson; do
+            [ -f "$req" ] || continue
+            scenario_dir="$(dirname "$req")"
+            found=1
+            echo "== replay $scenario_dir =="
+            polaris-harness serve --scenario "$scenario_dir/scenario.yaml" \
+              --host 127.0.0.1 --port 19091 --duration 60 >/tmp/harness-replay-serve.log 2>&1 &
+            RPID=$!
+            for i in $(seq 1 30); do
+              if (echo > /dev/tcp/127.0.0.1/19091) 2>/dev/null; then break; fi
+              sleep 0.5
+            done
+            polaris-harness replay --scenario "$scenario_dir/scenario.yaml" \
+              --host 127.0.0.1 --port 19091 --target harness --timeout 15
+            kill $RPID 2>/dev/null || true
+            sleep 1
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "::error::no scenario ships requests.ndjson; replay gate would be vacuous (issue #68)"
+            exit 1
+          fi
 
   linux-desktop-candidate:
     name: Linux desktop package and source-provenance gate

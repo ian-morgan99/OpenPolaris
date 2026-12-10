@@ -563,6 +563,11 @@ class AppViewModel(
     var statusMessage by mutableStateOf("Disconnected")
         private set
 
+    /** UI-originated status update (e.g. touch-focus tap, issue #92). */
+    fun showStatusMessage(message: String) {
+        statusMessage = message
+    }
+
     /** Typed evidence for the Bluetooth wake pulse; it is not Wi-Fi/control readiness. */
     var bluetoothWakeState by mutableStateOf(BluetoothWakeState())
         private set

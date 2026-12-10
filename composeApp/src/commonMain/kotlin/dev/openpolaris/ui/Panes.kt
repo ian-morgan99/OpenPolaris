@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import dev.openpolaris.core.protocol.Codes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -5750,13 +5751,69 @@ fun PreviewPane(vm: AppViewModel, modifier: Modifier = Modifier) {
                 )
             }
             if (frame != null) {
-                Box(Modifier.fillMaxWidth()) {
+                // Touch focus (issue #92): tap selects a point; the firmware
+                // AF-position command does not exist yet, so selection is
+                // shown but focus is never claimed (fail closed).
+                var touchFocusPoint by remember { mutableStateOf<dev.openpolaris.core.domain.TouchFocus.Point?>(null) }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .testTag("preview-touch-focus")
+                        .pointerInput(frame) {
+                            detectTapGestures { offset ->
+                                val aspect = frame.width.toFloat() / frame.height.toFloat().coerceAtLeast(1f)
+                                touchFocusPoint = dev.openpolaris.core.domain.TouchFocus.normalize(
+                                    tapX = offset.x,
+                                    tapY = offset.y,
+                                    containerW = size.width.toFloat(),
+                                    containerH = size.height.toFloat(),
+                                    imageAspect = aspect,
+                                )
+                                vm.showStatusMessage(
+                                    dev.openpolaris.core.domain.TouchFocusSupport.UNSUPPORTED_MESSAGE,
+                                )
+                            }
+                        },
+                ) {
                     androidx.compose.foundation.Image(
                         bitmap = frame,
                         contentDescription = "Live camera preview",
                         contentScale = ContentScale.FillWidth,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    touchFocusPoint?.let { point ->
+                        Canvas(Modifier.fillMaxSize()) {
+                            val cx = size.width * point.x / dev.openpolaris.core.domain.TouchFocus.MAX.toFloat()
+                            val cy = size.height * point.y / dev.openpolaris.core.domain.TouchFocus.MAX.toFloat()
+                            val r = 18.dp.toPx()
+                            drawCircle(
+                                color = Color.Yellow.copy(alpha = 0.9f),
+                                radius = r,
+                                center = Offset(cx, cy),
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
+                            )
+                            drawLine(
+                                Color.Yellow.copy(alpha = 0.9f),
+                                Offset(cx - r * 1.4f, cy), Offset(cx - r * 0.5f, cy),
+                                strokeWidth = 2.dp.toPx(),
+                            )
+                            drawLine(
+                                Color.Yellow.copy(alpha = 0.9f),
+                                Offset(cx + r * 0.5f, cy), Offset(cx + r * 1.4f, cy),
+                                strokeWidth = 2.dp.toPx(),
+                            )
+                            drawLine(
+                                Color.Yellow.copy(alpha = 0.9f),
+                                Offset(cx, cy - r * 1.4f), Offset(cx, cy - r * 0.5f),
+                                strokeWidth = 2.dp.toPx(),
+                            )
+                            drawLine(
+                                Color.Yellow.copy(alpha = 0.9f),
+                                Offset(cx, cy + r * 0.5f), Offset(cx, cy + r * 1.4f),
+                                strokeWidth = 2.dp.toPx(),
+                            )
+                        }
+                    }
                     if (framingGrid || centreMark || (focusPeaking && analysis != null)) {
                         Canvas(Modifier.fillMaxSize()) {
                             val stroke = 1.dp.toPx()

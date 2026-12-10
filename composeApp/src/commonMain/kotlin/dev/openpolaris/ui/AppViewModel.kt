@@ -8082,6 +8082,108 @@ class AppViewModel(
         firmwareStatus = null
     }
 
+    // ---- PrivateResearch firmware picker (issue #88) -----------------------
+    //
+    // The PAT is held in memory only (mirroring AuthConfig's password
+    // handling): never persisted, never logged. Listing/downloading runs
+    // on ioDispatcher; a downloaded package lands in pickedFirmwarePath
+    // so the normal MD5/size pre-flight and upload flow apply unchanged.
+
+    /** GitHub PAT for PrivateResearch, in-memory only. Never logged. */
+    var firmwareGithubToken by mutableStateOf("")
+        private set
+
+    fun updateFirmwareGithubToken(token: String) {
+        firmwareGithubToken = token
+    }
+
+    /** Builds listed from PrivateResearch; null until first successful fetch. */
+    var firmwarePackages by mutableStateOf<List<dev.openpolaris.core.domain.FirmwarePackage>?>(null)
+        private set
+
+    var firmwarePackagesBusy by mutableStateOf(false)
+        private set
+
+    /** Test seam: inject the transport used for listing/downloading. */
+    internal var firmwarePackageTransportOverride:
+        dev.openpolaris.core.domain.FirmwarePackageTransport? = null
+
+    private fun firmwarePackageTransport(): dev.openpolaris.core.domain.FirmwarePackageTransport =
+        firmwarePackageTransportOverride
+            ?: dev.openpolaris.core.domain.defaultFirmwarePackageTransport()
+
+    /** Fetch the PrivateResearch build list using the in-memory PAT. */
+    fun refreshFirmwarePackages() {
+        if (firmwareBusy || firmwarePackagesBusy) return
+        val token = firmwareGithubToken.trim()
+        if (token.isEmpty()) {
+            statusMessage = "Paste a GitHub token first"
+            return
+        }
+        firmwarePackagesBusy = true
+        scope.launch {
+            try {
+                val packages = withContext(ioDispatcher) {
+                    dev.openpolaris.core.domain.PrivateResearchFirmware.listPackages(
+                        firmwarePackageTransport(), token,
+                    )
+                }
+                firmwarePackages = packages
+                statusMessage = "Found ${packages.size} firmware build(s) in PrivateResearch"
+            } catch (e: Throwable) {
+                statusMessage = "Could not list firmware builds: ${e.message ?: e::class.simpleName}"
+            } finally {
+                firmwarePackagesBusy = false
+            }
+        }
+    }
+
+    /** Download one listed build and select it as the picked firmware. */
+    fun downloadFirmwarePackage(registryId: String) {
+        if (firmwareBusy || firmwarePackagesBusy) return
+        val token = firmwareGithubToken.trim()
+        if (token.isEmpty()) {
+            statusMessage = "Paste a GitHub token first"
+            return
+        }
+        firmwarePackagesBusy = true
+        scope.launch {
+            try {
+                val bytes = withContext(ioDispatcher) {
+                    dev.openpolaris.core.domain.PrivateResearchFirmware.downloadPackage(
+                        firmwarePackageTransport(), token, registryId,
+                    )
+                }
+                val path = withContext(ioDispatcher) {
+                    val dirPath = firmwareDownloadDir()
+                    PlatformFile(dirPath).createDirectories()
+                    val filePath = "$dirPath/FwPkt-$registryId.zip"
+                    PlatformFile(filePath).writeBytes(bytes)
+                    filePath
+                }
+                pickedFirmwarePath = path
+                pickedFirmwareName = basename(path)
+                pickedFirmwareSize = bytes.size.toLong()
+                pickedFirmwareMd5 = null
+                statusMessage = "Firmware ready: ${pickedFirmwareName} (${bytes.size} bytes) from $registryId"
+            } catch (e: Throwable) {
+                statusMessage = "Download failed: ${e.message ?: e::class.simpleName}"
+            } finally {
+                firmwarePackagesBusy = false
+            }
+        }
+    }
+
+    /**
+     * Directory downloaded firmware packages are written to: alongside the
+     * session store (`<sessionDir>/firmware-downloads/`). Derived from the
+     * injected session path so tests stay in their temp dir.
+     */
+    private fun firmwareDownloadDir(): String {
+        val parent = sessionStore.parentDir()
+        return if (parent != null) "$parent/firmware-downloads" else "firmware-downloads"
+    }
+
     private fun basename(path: String): String {
         val ix = path.lastIndexOfAny(charArrayOf('/', '\\'))
         return if (ix >= 0) path.substring(ix + 1) else path

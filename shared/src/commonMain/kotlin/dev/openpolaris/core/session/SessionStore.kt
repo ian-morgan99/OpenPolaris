@@ -44,6 +44,9 @@ class SessionStore(
 ) {
     private val file: PlatformFile = PlatformFile(filePath)
 
+    /** Parent directory of the store file (download/scratch seam, issue #88). */
+    fun parentDir(): String? = file.parentPath()
+
     /** Read the persisted marker, or `null` if there isn't a usable one. */
     fun read(): SessionMarker? {
         if (!file.exists()) return null

@@ -161,6 +161,90 @@ class CameraController(private val session: MountSession) {
             }
         }
 
+    /**
+     * Outcome of a high-ISO targeting capture (issue #91). The imaging ISO
+     * is always restored to the preserved value — on success, cancellation
+     * and bounded failure alike. [restored] is false only when the restore
+     * write itself could not be verified; the caller must surface that
+     * rather than silently continuing at targeting ISO.
+     */
+    data class TargetingCaptureResult(
+        val preservedIsoIndex: Int,
+        val targetingIsoIndex: Int,
+        val captureSent: Boolean,
+        val restored: Boolean,
+        val error: String? = null,
+    )
+
+    /**
+     * Temporarily raise ISO for a targeting/framing capture, then restore
+     * the imaging ISO (issue #91). Policy is bounded and explicit:
+     *  - the targeting index must be inside the camera-advertised option
+     *    list (no fixed ceiling is maintained app-side — requirement 1/3);
+     *  - the current ISO is read first and preserved; if it cannot be read,
+     *    nothing is written;
+     *  - restore runs on every exit path, including capture failure;
+     *  - targeting ISO is distinct from the imaging-sequence ISO
+     *    (requirement 5): this helper never touches sequence state.
+     *
+     * [capture] performs the actual targeting exposure (injected so the
+     * helper stays transport-agnostic and testable).
+     */
+    suspend fun captureWithTargetingIso(
+        targetingIsoIndex: Int,
+        capture: suspend () -> Boolean,
+    ): TargetingCaptureResult {
+        val before = queryBenroInfo(Codes.BenroCamera.GET_ISO_INFO, "iso")
+        val preserved = before.index
+        if (before.status != InfoStatus.VALID || preserved == null || before.options.isEmpty()) {
+            return TargetingCaptureResult(
+                preservedIsoIndex = -1,
+                targetingIsoIndex = targetingIsoIndex,
+                captureSent = false,
+                restored = false,
+                error = "current ISO unavailable (${before.status}); refusing targeting capture",
+            )
+        }
+        if (targetingIsoIndex !in before.options.indices) {
+            return TargetingCaptureResult(
+                preservedIsoIndex = preserved,
+                targetingIsoIndex = targetingIsoIndex,
+                captureSent = false,
+                restored = true,
+                error = "targeting ISO index $targetingIsoIndex outside camera range ${before.options.indices}",
+            )
+        }
+        val raise = qualifyBenroSetting(
+            "ISO", Codes.BenroCamera.GET_ISO_INFO, Codes.BenroCamera.SET_ISO, "iso", targetingIsoIndex,
+        )
+        if (!raise.verified) {
+            return TargetingCaptureResult(
+                preservedIsoIndex = preserved,
+                targetingIsoIndex = targetingIsoIndex,
+                captureSent = false,
+                restored = raise.after.index == preserved,
+                error = "targeting ISO raise not verified: ${raise.error ?: raise.setRaw}",
+            )
+        }
+        var captureSent = false
+        var captureError: String? = null
+        try {
+            captureSent = capture()
+        } catch (e: Exception) {
+            captureError = e.message ?: e::class.simpleName
+        }
+        val restore = qualifyBenroSetting(
+            "ISO", Codes.BenroCamera.GET_ISO_INFO, Codes.BenroCamera.SET_ISO, "iso", preserved,
+        )
+        return TargetingCaptureResult(
+            preservedIsoIndex = preserved,
+            targetingIsoIndex = targetingIsoIndex,
+            captureSent = captureSent,
+            restored = restore.verified,
+            error = captureError ?: if (restore.verified) null else "ISO restore not verified",
+        )
+    }
+
     suspend fun qualifyBenroSetting(
         label: String,
         infoCode: Int,

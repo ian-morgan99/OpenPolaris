@@ -6187,6 +6187,63 @@ private fun FirmwareStep1(
                 )
             }
         }
+
+        // ---- PrivateResearch picker (issue #88) --------------------------
+        // PAT held in memory only; never persisted or logged.
+        HorizontalDivider()
+        Text(
+            "Download from PrivateResearch",
+            style = MaterialTheme.typography.titleSmall,
+        )
+        CompactOutlinedTextField(
+            value = vm.firmwareGithubToken,
+            onValueChange = { vm.updateFirmwareGithubToken(it) },
+            label = { Text("GitHub token (PAT)") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth().testTag("firmware-github-token"),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ResponsiveTextActionButton(
+                graphic = OpenPolarisGraphic.Firmware,
+                label = "List builds",
+                contentDescription = "List firmware builds in PrivateResearch",
+                onClick = vm::refreshFirmwarePackages,
+                modifier = Modifier.testTag("firmware-list-builds"),
+                enabled = !vm.firmwareBusy && !vm.firmwarePackagesBusy,
+            )
+        }
+        val packages = vm.firmwarePackages
+        if (packages != null) {
+            if (packages.isEmpty()) {
+                Text(
+                    "No firmware builds found in PrivateResearch.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else {
+                packages.take(8).forEach { pkg ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            pkg.registryId,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ResponsiveTextActionButton(
+                            graphic = OpenPolarisGraphic.Firmware,
+                            label = "Download",
+                            contentDescription = "Download firmware ${pkg.registryId}",
+                            onClick = { vm.downloadFirmwarePackage(pkg.registryId) },
+                            modifier = Modifier.testTag("firmware-download-${pkg.registryId}"),
+                            enabled = !vm.firmwareBusy && !vm.firmwarePackagesBusy,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

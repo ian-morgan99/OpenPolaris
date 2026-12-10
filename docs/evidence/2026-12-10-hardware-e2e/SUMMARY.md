@@ -21,14 +21,25 @@ Verified frame `1&264&4&state:1;bulb:0;c:-1;#`:
 2. ~3 s later unsolicited `264@state:-115` (terminal failure)
 3. No 773 file event, no file written (770 stays normal:22)
 
-First-attempt Clog chain: `initiate-return ptp=0x200c` (DeviceBusy) →
-gp=-8 → Stage-2 remap → `-115` logged as "storefull". SD has 249 GB
-free, so "no space" is false. Ruled out: preview contention (292
-state:0 confirmed), settle time (20 s waits), camera presence.
+First-attempt Clog chain: `initiate-return ptp=0x200c` → gp=-8 →
+Stage-2 remap → `-115` logged as "storefull".
 
-Filed: patcher#409 (DeviceBusy mislabelled as storefull + busy capture
-path). The underlying DeviceBusy on an idle preview-off camera is the
-primary defect; the mis-map is secondary.
+**Correction (operator-confirmed):** `0x200c` IS StoreFull in this
+codebase (`ptp.h:1241`; DeviceBusy is `0x2019`) — the Stage-2 naming
+was right. And the 249 GB free figure is the **Polaris** SD
+(`/app/sd`, code 775), a different card from the **Pentax** card in
+the camera. The body returning StoreFull means the Pentax card is
+full. Ruled out: preview contention (292 state:0 confirmed), settle
+time (20 s waits), camera presence.
+
+Delete path verified E2E: `772 SP_DEL_FILE type:1;path:<p>;` deleted
+5 Polaris-side copies (`ret:0`, count 22→17) — but 772 targets
+gimbal-side `/app/sd` files only (Benro Connect: "delete single
+gimbal file"); it cannot free Pentax-card space. Capture still fails
+afterwards, as expected. Freeing the Pentax card (in-camera
+delete/format or card swap) is the unblock.
+
+Filed: patcher#409 (corrected diagnosis: Pentax card full).
 
 ## Preview performance: ~0.1 fps (known defect)
 
@@ -47,6 +58,6 @@ unsendable — which produced a misleading `state:-1005` on first try.
 
 ## Not proven
 
-- Capture success (blocked by DeviceBusy defect above)
+- Capture success (blocked by full Pentax card — operator action: free/swap card, then retry)
 - Settings writes beyond ISO (WB/EV/aperture/shutter use same path)
 - K-3 III anything (not attached this session)

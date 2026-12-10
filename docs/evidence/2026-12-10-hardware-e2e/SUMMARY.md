@@ -84,6 +84,18 @@ cli-probe `send` gained `--subtype N` (default 2). It previously
 hardcoded subtype 2, making the verified subtype-4 capture frame
 unsendable — which produced a misleading `state:-1005` on first try.
 
+## Liveview / AF / value-setting status (2026-12-10 evening)
+
+- **Liveview**: works but slow — ~0.1 fps (2 JPEGs/20 s), patcher#374.
+  291/292 control verified both ways.
+- **AF (262 jog)**: reaches pgphoto (`change focus mode ret 0` in
+  Clog) but the reply to the app is `ret:-1` and no 262 frame arrives
+  at a listening client — patcher#407/#405 class. NOT resolved.
+- **Value setting**: ISO verified E2E (SET ret:0, readback, restore).
+  EV broken this session: 267 readback empty (`RD:0;V:;R:;`) and
+  SET 260 returns `ret:-2110`. Earlier today 267 returned full lists;
+  regression appeared after the reboot cycle. NOT resolved.
+
 ## Not proven
 
 - Capture success (blocked by full Pentax card — operator action: free/swap card, then retry)

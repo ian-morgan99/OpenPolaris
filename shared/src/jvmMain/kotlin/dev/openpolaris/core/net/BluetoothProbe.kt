@@ -24,16 +24,9 @@ import kotlinx.coroutines.CancellationException
  *   3. [wake] — connect and retain GATT through the Wi-Fi/control handoff;
  *   4. caller hands off to [WifiBridge] (or `nmcli`) to bring up the AP link.
  *
- * Why [knownDevices] comes first and [discover] is only a fallback: the mount
- * is never advertisable at the moment we most need it. Verified live on
- * `beast` / firmware 6.0.0.54 on 2026-10-08:
- *   - asleep: the BLE radio sleeps with the AP, so a scan finds nothing;
- *   - awake: it stops advertising once a client is connected, so a scan finds
- *     nothing either (an 8s scan while its AP was up and associated returned
- *     zero `polaris_` devices, while an unrelated advertiser was picked up —
- *     the adapter scans fine, the mount simply is not advertising).
- * [discover] therefore cannot be a precondition for [wake]; it can only ever
- * supply an address we do not already have.
+ * Prefer a known address. Advertising can disappear during sleep or after
+ * association. When BlueZ has discarded an unpaired device, rediscover and
+ * connect within one bluetoothctl session so the device stays available.
  *
  * [startAp] is kept as a **vendor-extension escape hatch** for firmware
  * revisions that actually do require a GATT characteristic write to start
@@ -262,13 +255,21 @@ class BluetoothProbe(
         // of returning immediately; without it the process can exit before the
         // link is even attempted.
         val connect = listOf("bluetoothctl", "--timeout", CONNECT_TIMEOUT_SECONDS.toString(), "connect", device.address)
-        return try {
-            runner.run(connect).contains(CONNECTED_YES)
+        val output = try {
+            runner.run(connect)
         } catch (e: CancellationException) {
             throw e
         } catch (e: BridgeException) {
-            e.isLocalAbort() || (e.message?.contains(CONNECTED_YES) == true)
+            if (e.isLocalAbort()) return true
+            e.message.orEmpty()
         }
+        if (output.contains(CONNECTED_YES)) return true
+        if (output.contains("Device ${device.address} not available", ignoreCase = true) ||
+            output.contains("org.bluez.Error.NotAvailable")) {
+            if (runner.scanAndConnect(device.address)) return true
+            throw BridgeException("bluetoothctl connect ${device.address}", 1, "Bluetooth wake unconfirmed")
+        }
+        return false
     }
 
     /** True iff [this] is BlueZ aborting a link it had already established. */

@@ -24,6 +24,7 @@ fun main(args: Array<String>) = runBlocking {
     check(session.connect()) { "handshake failed: ${session.lastError}" }
     println("keepalive connected host=$host port=$port duration=${seconds}s")
     repeat(seconds) { sample ->
+        if (sample % 30 == 0) session.keepWifiAlive()
         // 822 is classified as the app liveness ping. Real firmware commonly
         // treats it as one-way, so do not stall waiting for an acknowledgement.
         session.sendOnly(Codes.APP_PING)

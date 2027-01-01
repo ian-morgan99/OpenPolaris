@@ -681,6 +681,7 @@ fun ConnectionPane(
                         Text(
                             when {
                                 keepWifi.state.running && keepWifi.state.forced -> "Running · forced"
+                                keepWifi.state.running && !keepWifi.state.aligned -> "Waiting for alignment"
                                 keepWifi.state.running -> "Running · alignment-aware"
                                 keepWifi.state.enabled -> "Enabled · not running"
                                 else -> "Off"
@@ -701,7 +702,7 @@ fun ConnectionPane(
                 val state = (vm.astroWebUiKeepWifi as AstroWebUiKeepWifiUiState.Ready).state
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Aligned: " + if (state.aligned) "yes" else "no" +
+                        "Aligned: " + (if (state.aligned) "yes" else "no") +
                             " · Forced: " + if (state.forced) "yes" else "no",
                         style = MaterialTheme.typography.labelSmall,
                     )
@@ -714,6 +715,12 @@ fun ConnectionPane(
                             },
                         )
                     }
+                }
+                if (state.enabled) {
+                    Text(
+                        "Force Awake persists after reboot, uses more battery and may trigger a compass prompt in Benro Connect.",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 }
             }
             if (!FeatureFlags.isEnabled("astroWebUiKeepWifiStatus")) {

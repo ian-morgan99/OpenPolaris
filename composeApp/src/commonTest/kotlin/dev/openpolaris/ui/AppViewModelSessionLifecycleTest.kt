@@ -54,6 +54,25 @@ class AppViewModelSessionLifecycleTest {
     )
 
     @Test
+    fun bridgeAttachesControlOnlyForVerifiedDefaultEndpoint() = runTest {
+        for ((ready, port) in listOf(true to 9090, false to 9090, true to 9999)) {
+            val connection = HangingConnection()
+            val vm = vm(this, connection, connectWifi = { ready })
+            try {
+                vm.updatePort(port)
+                vm.connectWifi()
+                runCurrent()
+                vm.disconnect()
+                runCurrent()
+                kotlin.test.assertEquals(ready && port == 9090, connection.cancelled)
+            } finally {
+                vm.disconnect()
+                vm.preview.shutdown()
+            }
+        }
+    }
+
+    @Test
     fun disconnectCancelsAConnectWithoutReportingCancellationAsFailure() = runTest {
         val connection = HangingConnection()
         val vm = vm(this, connection = connection)

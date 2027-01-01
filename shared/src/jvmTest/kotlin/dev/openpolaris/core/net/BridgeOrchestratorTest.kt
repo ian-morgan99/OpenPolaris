@@ -476,7 +476,12 @@ class BridgeOrchestratorTest {
     }
 
     @Test
-    fun `bridge retries profile activation while a woken AP comes on the air`() = runBlocking {
+    fun `bridge retries profile activation while a woken AP comes on the air`() = verifyWakeRetry(true)
+
+    @Test
+    fun `brief GATT link still gets the full Wi-Fi activation budget`() = verifyWakeRetry(false)
+
+    private fun verifyWakeRetry(held: Boolean) = runBlocking {
         // A sleeping mount cannot be activated on the first try: NetworkManager
         // has no SSID to join yet. The first `nmcli connection up` fails, the
         // AP appears, and the retry succeeds — all inside the wake budget.
@@ -502,7 +507,7 @@ class BridgeOrchestratorTest {
             override fun verifyPolarisIdentity(ifname: String): Result<LinkIdentity> =
                 Result.success(LinkIdentity("polaris_test", "AA:BB:CC:DD:EE:FF", "192.168.0.1 dev $ifname"))
         }
-        val bt = BluetoothProbe(runner = runner, wakeSettleMs = 0, wakeHoldMs = 0)
+        val bt = BluetoothProbe(runner = runner, wakeSettleMs = 0, wakeHoldMs = if (held) 0L else 1L)
         val orch = BridgeOrchestrator(
             wifi = wifi,
             bt = bt,
@@ -515,6 +520,7 @@ class BridgeOrchestratorTest {
         val messages = mutableListOf<String>()
         val ok = orch.bridgeToMount("polaris_d13e86", "wlp8s0") { messages += it }
 
+        if (!held) assertTrue(messages.any { it.contains("BT wake did not confirm") })
         assertTrue(ok, "a transient activation failure during wake must be retried, got: $messages")
         assertTrue(nmcliUpAttempts >= 3, "expected repeated activation attempts, got $nmcliUpAttempts")
         assertTrue(messages.any { it.startsWith("Mount Wi-Fi ready") }, "expected ready message, got: $messages")

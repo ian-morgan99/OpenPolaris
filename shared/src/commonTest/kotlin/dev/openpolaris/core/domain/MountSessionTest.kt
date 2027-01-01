@@ -58,6 +58,20 @@ class MountSessionTest {
     }
 
     @Test
+    fun radioKeepaliveUsesEmptySubtypeZeroOnConnectedSocketOnly() = runTest {
+        val conn = FakeConnection()
+        val s = MountSession({ conn }, readerScope = this)
+        s.keepWifiAlive()
+        assertEquals(0, conn.written.size)
+        conn.responses += "1&284&2&mode:0;#".encodeToByteArray()
+        conn.queueDefaultAuthOk()
+        assertEquals(true, s.connect())
+        s.keepWifiAlive()
+        assertEquals("1&266&0&#", conn.written.last().decodeToString())
+        s.disconnect()
+    }
+
+    @Test
     fun requestBeforeConnectRecordsLastError() = runTest {
         val conn = FakeConnection()
         val s = MountSession({ conn }, readerScope = this)

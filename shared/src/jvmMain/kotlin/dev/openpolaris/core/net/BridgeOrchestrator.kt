@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
 /**
@@ -314,13 +315,15 @@ class BridgeOrchestrator(
         // mount is not advertisable when asleep (BLE radio down with the AP)
         // nor once awake and connected, so a scan is the *least* reliable way
         // to obtain it and must be last.
+        var lastFailure: Exception? = null
         for (address in candidateAddresses(progress)) {
             progress("Waking Polaris at $address over Bluetooth…")
             try {
-                bt.wake(BluetoothProbe.DiscoveredDevice(address, "known Polaris"))
+                runInterruptible { bt.wake(BluetoothProbe.DiscoveredDevice(address, "known Polaris")) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                lastFailure = e
                 progress("Wake attempt for $address failed: ${e.message ?: e::class.simpleName}")
                 continue
             }
@@ -329,6 +332,9 @@ class BridgeOrchestrator(
             progress("GATT wake pulse issued to $address")
             return true
         }
+        // A short-lived GATT link can still have started the AP. Give the
+        // saved profile the full wake budget without claiming a held link.
+        lastFailure?.let { throw it }
         progress(
             "No Polaris Bluetooth address available; trying the saved Wi-Fi profile. " +
                 "If the mount is asleep it will not wake itself — pair it once, or set " +

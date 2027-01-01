@@ -30,7 +30,7 @@ kotlin {
 }
 
 val appPackageName = "OpenPolaris"
-val appPackageVersion = "1.0.0"
+val appPackageVersion = "1.0.1"
 
 val generatedBuildInfoDirectory = layout.buildDirectory.dir("generated/build-info")
 val generateBuildInfo by tasks.registering {

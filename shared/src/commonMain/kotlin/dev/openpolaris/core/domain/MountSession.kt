@@ -795,6 +795,14 @@ class MountSession(
         _state.value = _state.value.copy(connected = false)
     }
 
+    /** Empty subtype zero resets the radio idle timer. No reply is required. */
+    suspend fun keepWifiAlive() {
+        val code = Codes.BenroCamera.GET_WB_INFO
+        if (state.value.connected && pendingMutex.withLock { code !in pending }) {
+            send(code, payload = "", subtype = 0)
+        }
+    }
+
     /** Fire-and-forget send (e.g., jog commands); no response awaited. */
     suspend fun send(code: Int, payload: String = EMPTY_CONTENT, subtype: Int = REQUEST_TYPE) {
         blockedCodeError(code)?.let { msg ->

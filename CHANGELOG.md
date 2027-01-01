@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.1.20] - 2027-01-01
+
+- Linux retries an unavailable Bluetooth device with discovery and connection
+  in one Bluetooth session. A dropped link still allows Wi-Fi time to start.
+- After verifying the default mount route, the desktop bridge opens control
+  automatically. Connected clients send a radio keepalive every 30 seconds.
+  Force Awake remains opt-in and its alignment status is shown separately.
+
 - **Compact Astro mission controls now use task-sized phone surfaces.** When
   advanced controls are opened, Status, Target, Motion, Runs and Prepare are
   selected through small graphic chips and only the active family is rendered.

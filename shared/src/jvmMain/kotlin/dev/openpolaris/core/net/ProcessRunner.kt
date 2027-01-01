@@ -11,6 +11,8 @@ package dev.openpolaris.core.net
 fun interface ProcessRunner {
     /** `args[0]` is the executable; stdout is captured and returned; non-zero exit throws. */
     fun run(args: List<String>): String
+
+    fun scanAndConnect(address: String): Boolean = false
 }
 
 class BridgeException(
@@ -22,6 +24,50 @@ class BridgeException(
 
 /** Default implementation: forks a real [ProcessBuilder] and waits for it. */
 object SystemProcessRunner : ProcessRunner {
+    // BlueZ can discard an unpaired device as soon as its scanner exits.
+    // Keep discovery and connect in one client. Never pair or write GATT.
+    override fun scanAndConnect(address: String): Boolean {
+        require(Regex("(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}").matches(address))
+        val process = ProcessBuilder("bluetoothctl").redirectErrorStream(true).start()
+        val seen = java.util.concurrent.atomic.AtomicBoolean()
+        try {
+            val reader = kotlin.concurrent.thread(isDaemon = true) {
+                try {
+                    process.inputStream.bufferedReader().useLines { lines ->
+                        lines.forEach { if (wakeObserved(it, address)) seen.set(true) }
+                    }
+                } catch (_: java.io.IOException) {
+                    // Process terminated while reading.
+                }
+            }
+            val input = process.outputStream.bufferedWriter()
+            fun command(text: String) {
+                input.write(text + "\n")
+                input.flush()
+            }
+            try {
+                command("scan on")
+                if (!process.waitFor(12, java.util.concurrent.TimeUnit.SECONDS)) {
+                    command("connect $address")
+                    if (!process.waitFor(14, java.util.concurrent.TimeUnit.SECONDS)) {
+                        command("quit")
+                        process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)
+                    }
+                }
+            } catch (e: java.io.IOException) {
+                if (process.isAlive) throw e
+            }
+            reader.join(1000)
+            return seen.get()
+        } finally {
+            if (process.isAlive) process.destroyForcibly()
+        }
+    }
+
+    internal fun wakeObserved(line: String, address: String): Boolean =
+        line.contains("Device $address ", ignoreCase = true) &&
+            (line.contains("Connected: yes") || line.contains("ServicesResolved: yes"))
+
     override fun run(args: List<String>): String {
         require(args.isNotEmpty()) { "ProcessRunner.run requires at least the executable name" }
         val cmd = args[0]

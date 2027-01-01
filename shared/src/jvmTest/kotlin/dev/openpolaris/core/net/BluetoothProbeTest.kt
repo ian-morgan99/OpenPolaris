@@ -23,6 +23,29 @@ private const val CONNECTED_OK =
     "Attempting to connect to AA:BB:CC:DD:EE:FF\n[CHG] Device AA:BB:CC:DD:EE:FF Connected: yes\n"
 
 class BluetoothProbeTest {
+    @Test
+    fun unavailableDeviceUsesSingleSessionWithoutPairing() {
+        val target = "AA:BB:CC:DD:EE:FF"
+        val runner = object : ProcessRunner {
+            var scans = 0
+            override fun run(args: List<String>): String {
+                check(args.takeLast(2) == listOf("connect", target))
+                return "Device $target not available"
+            }
+            override fun scanAndConnect(address: String): Boolean {
+                assertEquals(target, address)
+                scans++
+                return true
+            }
+        }
+        BluetoothProbe(runner, wakeHoldMs = 0, retainGattConnection = true)
+            .wake(DiscoveredDevice(target, "Polaris"))
+        assertEquals(1, runner.scans)
+        assertTrue(SystemProcessRunner.wakeObserved("[CHG] Device $target ServicesResolved: yes", target))
+        assertEquals(false, SystemProcessRunner.wakeObserved("Device 11:22:33:44:55:66 Connected: yes", target))
+        assertEquals(false, SystemProcessRunner.wakeObserved("Attempting to connect to $target", target))
+    }
+
 
     private class FakeRunner(
         private val cannedPerCommand: Map<String, String> = emptyMap(),

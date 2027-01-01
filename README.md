@@ -8,6 +8,22 @@ but disabled for v2.
 > **Naming:** "Open Polaris" is an independent project, not affiliated with, endorsed by, or
 > produced by Benro. "Benro" and "Polaris" are used only to identify hardware compatibility.
 
+## Waking the mount and keeping Wi-Fi connected
+
+On Linux, use the Wi-Fi bridge with a saved Polaris network profile. Set
+`OPENPOLARIS_BLE_ADDRESS` to your mount’s Bluetooth address if needed. If
+BlueZ has forgotten the device, Open Polaris scans and connects in the same
+Bluetooth session. A brief Bluetooth disconnect can still wake the mount.
+The bridge checks the Wi-Fi identity, route and services before connecting
+to the default control endpoint. Standalone Wake only sends the wake pulse.
+
+Desktop and Android send an empty subtype-zero 266 frame on the active
+9090 control socket every 30 seconds. Disconnect to stop it. On compatible
+firmware, the head’s own Keep Awake setting waits for alignment. Force Awake
+also works before alignment, persists after reboot, drains the battery faster
+and can cause a compass prompt in Benro Connect. Enable it manually in the
+head’s Web UI only when needed.
+
 ## Documentation
 
 | Doc | Contents |

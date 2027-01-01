@@ -1715,7 +1715,9 @@ class AppViewModel(
             BluetoothWakePhase.REQUESTED,
             "PC bridge may use the Bluetooth wake pulse before establishing Wi-Fi",
         )
+        val generation = reconnectGeneration
         connectWifiJob = scope.launch {
+            var attachControl = false
             try {
                 setEndpointHealth(
                     phase = EndpointPhase.WAKING,
@@ -1725,6 +1727,7 @@ class AppViewModel(
                 statusMessage = "Connecting to mount Wi-Fi…"
                 val routeReady = connectWifi { msg -> publishConnectionProgress(msg) }
                 if (routeReady) {
+                    attachControl = true
                     setEndpointHealth(
                         phase = EndpointPhase.WIFI_READY,
                         control = EndpointService.UNKNOWN,
@@ -1756,6 +1759,12 @@ class AppViewModel(
                     connectWifiJob = null
                     _reconnecting.value = false
                 }
+            }
+            // An unaligned head can drop Wi-Fi soon after the AP appears.
+            if (attachControl && isActive && generation == reconnectGeneration &&
+                host == "192.168.0.1" && port == 9090 && !demoMode &&
+                session == null && connectJob?.isActive != true) {
+                connect()
             }
         }
     }
@@ -2430,6 +2439,12 @@ class AppViewModel(
     private fun startPolling(s: MountSession) {
         pollJob?.cancel()
         pollJob = scope.launch {
+            if (!demoMode && port == 9090) launch {
+                while (isActive && session === s && s.state.value.connected) {
+                    delay(30_000)
+                    if (session === s) s.keepWifiAlive()
+                }
+            }
             while (isActive) {
                 if (cameraPollingSuspended) {
                     delay(100)

@@ -95,6 +95,22 @@ class AppViewModelCapturePhaseTest {
     }
 
     @Test
+    fun keepaliveRunsEveryThirtySecondsUntilDisconnect() = runTest(UnconfinedTestDispatcher()) {
+        val conn = FakeConnection()
+        val vm = vm(this, conn)
+        try {
+            connect(this, vm)
+            advanceTimeBy(26_999)
+            assertEquals(0, conn.count(266))
+            advanceTimeBy(33_002)
+            assertEquals(listOf("1&266&0&#", "1&266&0&#"), conn.written.filter { it.startsWith("1&266&") })
+            vm.disconnect()
+            advanceTimeBy(31_000)
+            assertEquals(2, conn.count(266))
+        } finally { vm.disconnect(); vm.preview.shutdown() }
+    }
+
+    @Test
     fun cameraAttachmentIsReadOnceOnConnectNotEveryFiveSeconds() = runTest(UnconfinedTestDispatcher()) {
         val conn = FakeConnection(); val vm = vm(this, conn)
         try {

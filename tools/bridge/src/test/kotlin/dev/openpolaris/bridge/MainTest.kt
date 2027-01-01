@@ -136,6 +136,8 @@ class MainTest {
                 // `Connected: yes` on stdout is the only proof a GATT link came
                 // up; the exit status is not one (see BluetoothProbe.CONNECTED_YES).
                 args.contains("connect") -> "[CHG] Device 48:E7:DA:D4:B5:72 Connected: yes\n"
+                // A successful wake also requires the link to remain up during the hold window.
+                args == listOf("bluetoothctl", "info", "48:E7:DA:D4:B5:72") -> "Connected: yes\n"
                 else -> ""
             }
         }
@@ -145,6 +147,7 @@ class MainTest {
             System.setOut(java.io.PrintStream(buf))
             val code = runMain(arrayOf("--wake", "--json"), BluetoothProbe(runner = runner, wakeSettleMs = 0))
             assertEquals(0, code, "a cached address must be enough to wake, got: $buf")
+            assertTrue(calls.any { it.getOrNull(1) == "info" }, "expected a held-link check")
             assertTrue(buf.toString().contains("48:E7:DA:D4:B5:72"), "expected the cached address, got: $buf")
             assertTrue(
                 calls.any { it.contains("connect") && it.contains("48:E7:DA:D4:B5:72") },
